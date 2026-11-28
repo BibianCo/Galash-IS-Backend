@@ -6,7 +6,18 @@
 \set ON_ERROR_STOP on
 SELECT format('CREATE ROLE galash_app LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE', :'app_password')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'galash_app') \gexec
-SELECT format('ALTER ROLE galash_app LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE', :'app_password') \gexec
+SELECT set_config('vars.app_password', :'app_password', false);
+DO $$
+DECLARE pw text := current_setting('vars.app_password');
+BEGIN
+  BEGIN
+    EXECUTE format('ALTER ROLE galash_app LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE', pw);
+  EXCEPTION WHEN insufficient_privilege THEN
+    -- Managed hosts (e.g. Neon) reserve role attributes to the control plane; the
+    -- attributes were already set at CREATE ROLE, so only rotate the password.
+    EXECUTE format('ALTER ROLE galash_app LOGIN PASSWORD %L', pw);
+  END;
+END $$;
 
 SELECT format('GRANT CONNECT ON DATABASE %I TO galash_app', current_database()) \gexec
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
