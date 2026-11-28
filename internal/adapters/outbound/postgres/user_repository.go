@@ -166,12 +166,12 @@ func (r *UserRepository) UpdateRole(ctx context.Context, firebaseUID, role strin
 }
 
 func memberSelect() string {
-	return `SELECT u.id, u.firebase_uid, u.nombre, COALESCE(u.apellido,''), u.email, COALESCE(u.tipo_dni,''), COALESCE(u.dni,''), u.rol, u.estado, COALESCE(p.area_investigacion,''), COALESCE(p.formacion,''), COALESCE(p.orcid,''), COALESCE(p.cvlac,''), COALESCE(p.visible_publicamente, true), COALESCE((SELECT array_agg(sm.semillero_id::text ORDER BY sm.semillero_id) FROM semillero_miembros sm WHERE sm.usuario_id = u.id AND sm.retirado_en IS NULL), ARRAY[]::text[]), COALESCE(u.foto_url,'') FROM usuarios u LEFT JOIN perfil_investigador p ON p.usuario_id = u.id `
+	return `SELECT u.id, u.firebase_uid, u.nombre, COALESCE(u.apellido,''), u.email, COALESCE(u.tipo_dni,''), COALESCE(u.dni,''), u.rol, u.estado, COALESCE(p.area_investigacion,''), COALESCE(p.formacion,''), COALESCE(p.orcid,''), COALESCE(p.cvlac,''), COALESCE(p.google_scholar,''), COALESCE(p.visible_publicamente, true), COALESCE((SELECT array_agg(sm.semillero_id::text ORDER BY sm.semillero_id) FROM semillero_miembros sm WHERE sm.usuario_id = u.id AND sm.retirado_en IS NULL), ARRAY[]::text[]), COALESCE(u.foto_url,'') FROM usuarios u LEFT JOIN perfil_investigador p ON p.usuario_id = u.id `
 }
 
 func scanMember(row interface{ Scan(...any) error }) (domain.MemberProfile, error) {
 	var p domain.MemberProfile
-	err := row.Scan(&p.ID, &p.FirebaseUID, &p.Name, &p.LastName, &p.Email, &p.DocumentType, &p.DocumentNumber, &p.Role, &p.Status, &p.Area, &p.Formation, &p.ORCID, &p.CvLAC, &p.VisiblePublicly, &p.SeedbedIDs, &p.PhotoURL)
+	err := row.Scan(&p.ID, &p.FirebaseUID, &p.Name, &p.LastName, &p.Email, &p.DocumentType, &p.DocumentNumber, &p.Role, &p.Status, &p.Area, &p.Formation, &p.ORCID, &p.CvLAC, &p.GoogleScholar, &p.VisiblePublicly, &p.SeedbedIDs, &p.PhotoURL)
 	return p, err
 }
 
@@ -237,7 +237,7 @@ func (r *UserRepository) CreateMember(ctx context.Context, c memberapp.CreateCom
 	if err != nil {
 		return domain.MemberProfile{}, err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO perfil_investigador(usuario_id,area_investigacion,formacion,orcid,cvlac,visible_publicamente) VALUES($1,$2,$3,$4,$5,$6)`, id, c.Area, c.Formation, c.ORCID, c.CvLAC, c.VisiblePublicly)
+	_, err = tx.Exec(ctx, `INSERT INTO perfil_investigador(usuario_id,area_investigacion,formacion,orcid,cvlac,google_scholar,visible_publicamente) VALUES($1,$2,$3,$4,$5,$6,$7)`, id, c.Area, c.Formation, c.ORCID, c.CvLAC, c.GoogleScholar, c.VisiblePublicly)
 	if err != nil {
 		return domain.MemberProfile{}, err
 	}
@@ -268,7 +268,7 @@ func (r *UserRepository) Update(ctx context.Context, id string, c memberapp.Upda
 	if result.RowsAffected() == 0 {
 		return domain.MemberProfile{}, domain.ErrMemberNotFound
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO perfil_investigador(usuario_id,area_investigacion,formacion,orcid,cvlac,visible_publicamente) VALUES($6,$1,$2,$3,NULLIF($4::text,''),COALESCE($5,true)) ON CONFLICT(usuario_id) DO UPDATE SET area_investigacion=COALESCE(NULLIF($1,''),perfil_investigador.area_investigacion), formacion=COALESCE(NULLIF($2,''),perfil_investigador.formacion), orcid=COALESCE(NULLIF($3,''),perfil_investigador.orcid), cvlac=CASE WHEN $4::text IS NULL THEN perfil_investigador.cvlac ELSE NULLIF($4::text,'') END, visible_publicamente=COALESCE($5,perfil_investigador.visible_publicamente)`, c.Area, c.Formation, c.ORCID, c.CvLAC, c.VisiblePublicly, id)
+	_, err = tx.Exec(ctx, `INSERT INTO perfil_investigador(usuario_id,area_investigacion,formacion,orcid,cvlac,google_scholar,visible_publicamente) VALUES($7,$1,$2,$3,NULLIF($4::text,''),NULLIF($5::text,''),COALESCE($6,true)) ON CONFLICT(usuario_id) DO UPDATE SET area_investigacion=COALESCE(NULLIF($1,''),perfil_investigador.area_investigacion), formacion=COALESCE(NULLIF($2,''),perfil_investigador.formacion), orcid=COALESCE(NULLIF($3,''),perfil_investigador.orcid), cvlac=CASE WHEN $4::text IS NULL THEN perfil_investigador.cvlac ELSE NULLIF($4::text,'') END, google_scholar=CASE WHEN $5::text IS NULL THEN perfil_investigador.google_scholar ELSE NULLIF($5::text,'') END, visible_publicamente=COALESCE($6,perfil_investigador.visible_publicamente)`, c.Area, c.Formation, c.ORCID, c.CvLAC, c.GoogleScholar, c.VisiblePublicly, id)
 	if err != nil {
 		return domain.MemberProfile{}, err
 	}
@@ -281,6 +281,32 @@ func (r *UserRepository) Update(ctx context.Context, id string, c memberapp.Upda
 				return domain.MemberProfile{}, err
 			}
 		}
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return domain.MemberProfile{}, err
+	}
+	return r.Find(ctx, id)
+}
+
+// UpdateSelf writes only non-identity fields: phone/birth_date on usuarios and the
+// academic profile on perfil_investigador. Identity, role, status and seedbeds are
+// never touched here; every field is nil=keep, ""=clear.
+func (r *UserRepository) UpdateSelf(ctx context.Context, id string, c memberapp.UpdateSelfCommand) (domain.MemberProfile, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return domain.MemberProfile{}, err
+	}
+	defer tx.Rollback(ctx)
+	result, err := tx.Exec(ctx, `UPDATE usuarios SET telefono=CASE WHEN $1::text IS NULL THEN telefono ELSE NULLIF($1,'') END, fecha_nacimiento=CASE WHEN $2::text IS NULL THEN fecha_nacimiento ELSE NULLIF($2,'')::date END WHERE id=$3`, c.Phone, c.BirthDate, id)
+	if err != nil {
+		return domain.MemberProfile{}, err
+	}
+	if result.RowsAffected() == 0 {
+		return domain.MemberProfile{}, domain.ErrMemberNotFound
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO perfil_investigador(usuario_id,area_investigacion,formacion,orcid,cvlac,google_scholar,visible_publicamente) VALUES($7,NULLIF($1::text,''),NULLIF($2::text,''),NULLIF($3::text,''),NULLIF($4::text,''),NULLIF($5::text,''),COALESCE($6,true)) ON CONFLICT(usuario_id) DO UPDATE SET area_investigacion=CASE WHEN $1::text IS NULL THEN perfil_investigador.area_investigacion ELSE NULLIF($1::text,'') END, formacion=CASE WHEN $2::text IS NULL THEN perfil_investigador.formacion ELSE NULLIF($2::text,'') END, orcid=CASE WHEN $3::text IS NULL THEN perfil_investigador.orcid ELSE NULLIF($3::text,'') END, cvlac=CASE WHEN $4::text IS NULL THEN perfil_investigador.cvlac ELSE NULLIF($4::text,'') END, google_scholar=CASE WHEN $5::text IS NULL THEN perfil_investigador.google_scholar ELSE NULLIF($5::text,'') END, visible_publicamente=COALESCE($6,perfil_investigador.visible_publicamente)`, c.Area, c.Formation, c.ORCID, c.CvLAC, c.GoogleScholar, c.VisiblePublicly, id)
+	if err != nil {
+		return domain.MemberProfile{}, err
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return domain.MemberProfile{}, err

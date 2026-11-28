@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/galash-uptc/backend/internal/domain"
 	"github.com/galash-uptc/backend/internal/ports"
@@ -17,6 +18,7 @@ func NewService(repo ports.MemberRepository) *Service { return &Service{repo: re
 type Filter = ports.MemberFilter
 type CreateCommand = ports.CreateMemberCommand
 type UpdateCommand = ports.UpdateMemberCommand
+type UpdateSelfCommand = ports.UpdateSelfCommand
 
 func validateRole(role string) bool {
 	return strings.EqualFold(role, "estudiante") || strings.EqualFold(role, "profesor") || strings.EqualFold(role, "docente")
@@ -64,10 +66,24 @@ func (s *Service) Update(ctx context.Context, id string, c UpdateCommand) (domai
 	if _, err := uuid.Parse(strings.TrimSpace(id)); err != nil {
 		return domain.MemberProfile{}, domain.ErrMemberNotFound
 	}
-	if c.Role != "" && !validateRole(c.Role) || c.CvLAC != nil && !validURL(*c.CvLAC) {
+	if c.Role != "" && !validateRole(c.Role) || c.CvLAC != nil && !validURL(*c.CvLAC) || c.GoogleScholar != nil && !validURL(*c.GoogleScholar) {
 		return domain.MemberProfile{}, domain.ErrInvalidMember
 	}
 	return s.repo.Update(ctx, id, c)
+}
+func (s *Service) UpdateSelf(ctx context.Context, id string, c UpdateSelfCommand) (domain.MemberProfile, error) {
+	if _, err := uuid.Parse(strings.TrimSpace(id)); err != nil {
+		return domain.MemberProfile{}, domain.ErrMemberNotFound
+	}
+	if c.BirthDate != nil && *c.BirthDate != "" {
+		if _, err := time.Parse("2006-01-02", *c.BirthDate); err != nil {
+			return domain.MemberProfile{}, domain.ErrInvalidMember
+		}
+	}
+	if c.CvLAC != nil && !validURL(*c.CvLAC) || c.GoogleScholar != nil && !validURL(*c.GoogleScholar) {
+		return domain.MemberProfile{}, domain.ErrInvalidMember
+	}
+	return s.repo.UpdateSelf(ctx, id, c)
 }
 func (s *Service) SetStatus(ctx context.Context, id, status string) (domain.MemberProfile, error) {
 	if _, err := uuid.Parse(strings.TrimSpace(id)); err != nil {

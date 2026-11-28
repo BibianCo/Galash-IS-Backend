@@ -16,6 +16,7 @@ type MemberProfile struct {
 	Formation       string   `json:"formation,omitempty"`
 	ORCID           string   `json:"orcid,omitempty"`
 	CvLAC           string   `json:"cvlac,omitempty"`
+	GoogleScholar   string   `json:"google_scholar,omitempty"`
 	VisiblePublicly bool     `json:"visible_publicly"`
 	SeedbedIDs      []string `json:"seedbed_ids,omitempty"`
 	PhotoURL        string   `json:"photo_url"`

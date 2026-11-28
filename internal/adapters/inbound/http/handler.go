@@ -132,6 +132,7 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("POST /auth/sessions", h.createSession)
 	mux.HandleFunc("DELETE /auth/sessions/current", h.deleteSession)
 	mux.HandleFunc("GET /users/me", h.currentUser)
+	mux.HandleFunc("PATCH /users/me", h.updateMyProfile)
 	mux.HandleFunc("PUT /users/me/photo", h.setProfilePhoto)
 	mux.HandleFunc("PUT /users/{userId}/photo", h.setUserPhoto)
 	mux.HandleFunc("GET /members", h.publicMembers)
@@ -1437,6 +1438,7 @@ type memberRequest struct {
 	Formation       string   `json:"formation"`
 	ORCID           string   `json:"orcid"`
 	CvLAC           *string  `json:"cvlac"`
+	GoogleScholar   *string  `json:"google_scholar"`
 	VisiblePublicly *bool    `json:"visible_publicly"`
 	SeedbedIDs      []string `json:"seedbed_ids"`
 	Status          string   `json:"status"`
@@ -1509,7 +1511,11 @@ func (h *Handler) createMember(w http.ResponseWriter, r *http.Request) {
 	if q.CvLAC != nil {
 		cvlac = *q.CvLAC
 	}
-	p, err := h.members.Create(r.Context(), memberapp.CreateCommand{FirebaseUID: q.FirebaseUID, Name: q.Name, LastName: q.LastName, Email: q.Email, DocumentType: q.DocumentType, DocumentNumber: q.DocumentNumber, Role: q.Role, Area: q.Area, Formation: q.Formation, ORCID: q.ORCID, CvLAC: cvlac, VisiblePublicly: q.VisiblePublicly == nil || *q.VisiblePublicly, SeedbedIDs: q.SeedbedIDs})
+	googleScholar := ""
+	if q.GoogleScholar != nil {
+		googleScholar = *q.GoogleScholar
+	}
+	p, err := h.members.Create(r.Context(), memberapp.CreateCommand{FirebaseUID: q.FirebaseUID, Name: q.Name, LastName: q.LastName, Email: q.Email, DocumentType: q.DocumentType, DocumentNumber: q.DocumentNumber, Role: q.Role, Area: q.Area, Formation: q.Formation, ORCID: q.ORCID, CvLAC: cvlac, GoogleScholar: googleScholar, VisiblePublicly: q.VisiblePublicly == nil || *q.VisiblePublicly, SeedbedIDs: q.SeedbedIDs})
 	if errors.Is(err, domain.ErrInvalidMember) {
 		writeError(w, 400, err.Error())
 		return
@@ -1569,7 +1575,7 @@ func (h *Handler) updateMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "cuerpo JSON inválido")
 		return
 	}
-	p, err := h.members.Update(r.Context(), r.PathValue("id"), memberapp.UpdateCommand{Name: q.Name, LastName: q.LastName, Email: q.Email, DocumentType: q.DocumentType, DocumentNumber: q.DocumentNumber, Role: q.Role, Area: q.Area, Formation: q.Formation, ORCID: q.ORCID, CvLAC: q.CvLAC, VisiblePublicly: q.VisiblePublicly, SeedbedIDs: q.SeedbedIDs})
+	p, err := h.members.Update(r.Context(), r.PathValue("id"), memberapp.UpdateCommand{Name: q.Name, LastName: q.LastName, Email: q.Email, DocumentType: q.DocumentType, DocumentNumber: q.DocumentNumber, Role: q.Role, Area: q.Area, Formation: q.Formation, ORCID: q.ORCID, CvLAC: q.CvLAC, GoogleScholar: q.GoogleScholar, VisiblePublicly: q.VisiblePublicly, SeedbedIDs: q.SeedbedIDs})
 	if errors.Is(err, domain.ErrInvalidMember) {
 		writeError(w, 400, err.Error())
 		return
@@ -1588,6 +1594,47 @@ func (h *Handler) updateMember(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, p)
 }
+// updateMyProfile edits only non-identity fields of the session's own account:
+// personal data on usuarios and academic links on perfil_investigador. Identity,
+// role, status and seedbed links are rejected by omission.
+func (h *Handler) updateMyProfile(w http.ResponseWriter, r *http.Request) {
+	if !h.memberReady(w) {
+		return
+	}
+	a, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	var q struct {
+		Phone           *string `json:"phone"`
+		BirthDate       *string `json:"birth_date"`
+		Area            *string `json:"area"`
+		Formation       *string `json:"formation"`
+		ORCID           *string `json:"orcid"`
+		CvLAC           *string `json:"cvlac"`
+		GoogleScholar   *string `json:"google_scholar"`
+		VisiblePublicly *bool   `json:"visible_publicly"`
+	}
+	if json.NewDecoder(r.Body).Decode(&q) != nil {
+		writeError(w, 400, "cuerpo JSON inválido")
+		return
+	}
+	p, err := h.members.UpdateSelf(r.Context(), a.ID, memberapp.UpdateSelfCommand{Phone: q.Phone, BirthDate: q.BirthDate, Area: q.Area, Formation: q.Formation, ORCID: q.ORCID, CvLAC: q.CvLAC, GoogleScholar: q.GoogleScholar, VisiblePublicly: q.VisiblePublicly})
+	if errors.Is(err, domain.ErrInvalidMember) {
+		writeError(w, 400, err.Error())
+		return
+	}
+	if errors.Is(err, domain.ErrMemberNotFound) {
+		writeError(w, 404, err.Error())
+		return
+	}
+	if err != nil {
+		writeError(w, 500, "no fue posible actualizar el perfil")
+		return
+	}
+	writeJSON(w, 200, p)
+}
+
 func (h *Handler) setMemberStatus(w http.ResponseWriter, r *http.Request) {
 	if !h.memberReady(w) {
 		return
