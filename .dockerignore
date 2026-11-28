@@ -2,7 +2,8 @@
 .opencode
 node_modules
 docs
-database
+database/seed/*
+!database/seed/synthetic.sql
 deploy
 *.md
 *.ndjson

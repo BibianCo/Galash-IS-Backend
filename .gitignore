@@ -16,3 +16,4 @@ deploy/auth/*firebase-service-account*.json
 database/seed/sgi_uptc_integrantes*.sql
 database/seed/proyectos_grupo*.sql
 database/seed/semilleros_galash*.sql
+.neon

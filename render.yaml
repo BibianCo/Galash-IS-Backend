@@ -1,0 +1,39 @@
+services:
+  - type: web
+    name: galash-backend
+    runtime: docker
+    plan: free
+    dockerfilePath: ./render/Dockerfile
+    dockerContext: .
+    healthCheckPath: /seedbeds
+    envVars:
+      - key: POSTGRES_USER
+        value: galash
+      - key: POSTGRES_DB
+        value: galash
+      - key: POSTGRES_PASSWORD
+        value: galash
+      # La API entra como galash_app (rol sin UPDATE/DELETE sobre audit_logs).
+      # DATABASE_URL se arma en el entrypoint; GALASH_APP_PASSWORD es su clave.
+      - key: GALASH_APP_PASSWORD
+        value: galash
+      - key: FIREBASE_CREDENTIALS_FILE
+        value: /etc/secrets/firebase-service-account.json
+    # MIGRACION DE DATOS A OTRO HOST:
+    # - Base externa: define DATABASE_URL (y ADMIN_DATABASE_URL si el DDL corre
+    #   con otro rol) y no se levanta el postgres embebido.
+    #   - key: DATABASE_URL
+    #     sync: false
+    #   - key: ADMIN_DATABASE_URL
+    #     sync: false
+    # - SKIP_DB_INIT=1 omite init/migraciones/seed al arrancar (ej. si el host
+    #   gestionado no permite crear roles; corre las migraciones a mano antes).
+    # - Para sacar los datos del postgres embebido:
+    #   pg_dump -h <host> -U galash -d galash > backup.sql
+    # Postgres corre dentro del mismo contenedor: sin un disco persistente
+    # los datos se reinician en cada deploy/apagado. Los discos requieren
+    # plan pago (Starter); descomenta si subes de plan.
+    # disk:
+    #   name: galash-pgdata
+    #   mountPath: /var/lib/postgresql/data
+    #   sizeGB: 1
