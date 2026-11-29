@@ -195,6 +195,25 @@ CREATE TABLE IF NOT EXISTS notificaciones (
     creada_en TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Same block as migrations/022_link_requests.sql.
+CREATE TABLE IF NOT EXISTS solicitudes_vinculacion (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL REFERENCES usuarios(id),
+    cuenta_importada_id UUID NOT NULL REFERENCES usuarios(id),
+    correo_institucional TEXT NOT NULL,
+    estado TEXT NOT NULL DEFAULT 'Radicada' CHECK (estado IN ('Radicada','Aprobada','Rechazada')),
+    observacion TEXT,
+    resuelto_por UUID REFERENCES usuarios(id),
+    creado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+    resuelto_en TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS solicitudes_vinculacion_usuario_pend
+    ON solicitudes_vinculacion(usuario_id) WHERE estado = 'Radicada';
+CREATE UNIQUE INDEX IF NOT EXISTS solicitudes_vinculacion_importada_pend
+    ON solicitudes_vinculacion(cuenta_importada_id) WHERE estado = 'Radicada';
+CREATE INDEX IF NOT EXISTS solicitudes_vinculacion_estado_idx
+    ON solicitudes_vinculacion(estado, creado_en DESC);
+
 CREATE TABLE proyectos (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     titulo TEXT NOT NULL,

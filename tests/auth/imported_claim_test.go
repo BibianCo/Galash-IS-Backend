@@ -71,7 +71,7 @@ func TestMatchImportedUsesVerifiedInstitutionalEmail(t *testing.T) {
 	for _, c := range cases {
 		repo := &importedRepository{repository: &repository{}, imported: sgiImported()}
 		service := application.NewService(identityVerifier{identity: uptcIdentity(c.email, c.verified)}, repo)
-		got, err := service.MatchImported(context.Background(), "firebase-token")
+		got, err := service.MatchImported(context.Background(), "firebase-token", "")
 		if err != nil {
 			t.Fatalf("%s: MatchImported() error=%v", c.email, err)
 		}
@@ -84,7 +84,7 @@ func TestMatchImportedUsesVerifiedInstitutionalEmail(t *testing.T) {
 func TestMatchImportedRejectsInvalidToken(t *testing.T) {
 	repo := &importedRepository{repository: &repository{}, imported: sgiImported()}
 	service := application.NewService(identityVerifier{err: errors.New("bad token")}, repo)
-	if _, err := service.MatchImported(context.Background(), "x"); !errors.Is(err, domain.ErrInvalidIdentity) {
+	if _, err := service.MatchImported(context.Background(), "x", ""); !errors.Is(err, domain.ErrInvalidIdentity) {
 		t.Fatalf("MatchImported() error=%v, want ErrInvalidIdentity", err)
 	}
 }

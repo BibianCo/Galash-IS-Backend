@@ -38,6 +38,7 @@ type registerRequest struct {
 	Fecha               string `json:"fecha_nacimiento"`
 	Telefono            string `json:"telefono"`
 	ClaimID             string `json:"claim_id"`
+	LinkID              string `json:"link_id"`
 }
 
 type sessionRequest struct {
@@ -160,6 +161,8 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("GET /admin/registration-requests", h.listRegistrationRequests)
 	mux.HandleFunc("GET /admin/registration-requests/{id}", h.registrationDetail)
 	mux.HandleFunc("PATCH /admin/registration-requests/{id}/status", h.updateRegistrationStatus)
+	mux.HandleFunc("GET /admin/link-requests", h.listLinkRequests)
+	mux.HandleFunc("PATCH /admin/link-requests/{id}/status", h.updateLinkRequestStatus)
 	mux.HandleFunc("GET /seedbeds/{seedbedId}/activities", h.listActivities)
 	mux.HandleFunc("POST /seedbeds/{seedbedId}/activities", h.createActivity)
 	mux.HandleFunc("GET /activities/{id}", h.getActivity)
@@ -1946,7 +1949,7 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 		DocumentType: request.TipoDNI, DocumentNumber: request.DNI,
 		Email: request.Email, InstitutionalEmail: request.CorreoInstitucional,
 		StudentCode: request.Codigo, BirthDate: request.Fecha, Phone: request.Telefono,
-		ClaimID: request.ClaimID,
+		ClaimID: request.ClaimID, LinkID: request.LinkID,
 	})
 	if errors.Is(err, domain.ErrIncompleteIdentity) || errors.Is(err, domain.ErrInvalidSignup) {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -1986,7 +1989,7 @@ func (h *Handler) registerMatches(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
-	users, err := h.service.MatchImported(r.Context(), token)
+	users, err := h.service.MatchImported(r.Context(), token, r.URL.Query().Get("correo_institucional"))
 	if errors.Is(err, domain.ErrInvalidIdentity) {
 		writeError(w, http.StatusUnauthorized, "token de Firebase inválido")
 		return
@@ -2000,6 +2003,58 @@ func (h *Handler) registerMatches(w http.ResponseWriter, r *http.Request) {
 		matches = append(matches, registerMatch{ID: u.ID, Name: strings.TrimSpace(u.Name + " " + u.LastName), Role: u.Role})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"matches": matches})
+}
+
+func (h *Handler) listLinkRequests(w http.ResponseWriter, r *http.Request) {
+	token, err := sessionToken(r)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "sesión requerida")
+		return
+	}
+	requests, err := h.service.ListLinkRequests(r.Context(), token, r.URL.Query().Get("estado"))
+	switch {
+	case errors.Is(err, domain.ErrInvalidSession):
+		invalidSession(w, r, "sesión inválida o expirada")
+	case errors.Is(err, domain.ErrForbidden):
+		writeError(w, http.StatusForbidden, "se requiere rol admin")
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "no fue posible consultar las solicitudes de vinculación")
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"requests": requests})
+	}
+}
+
+func (h *Handler) updateLinkRequestStatus(w http.ResponseWriter, r *http.Request) {
+	token, err := sessionToken(r)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "sesión requerida")
+		return
+	}
+	var request struct {
+		Estado      string `json:"estado"`
+		Observacion string `json:"observacion"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		writeError(w, http.StatusBadRequest, "cuerpo JSON inválido")
+		return
+	}
+	resolved, err := h.service.ResolveLinkRequest(r.Context(), token, r.PathValue("id"), request.Estado, request.Observacion)
+	switch {
+	case errors.Is(err, domain.ErrInvalidSession):
+		invalidSession(w, r, "sesión inválida o expirada")
+	case errors.Is(err, domain.ErrForbidden):
+		writeError(w, http.StatusForbidden, "se requiere rol admin")
+	case errors.Is(err, domain.ErrInvalidLinkStatus), errors.Is(err, domain.ErrInvalidRegistrationTransition):
+		writeError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, domain.ErrLinkRequestNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, domain.ErrClaimNotAllowed), errors.Is(err, domain.ErrDuplicateIdentity), errors.Is(err, domain.ErrUserNotRegistered):
+		writeError(w, http.StatusConflict, err.Error())
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "no fue posible resolver la solicitud de vinculación")
+	default:
+		writeJSON(w, http.StatusOK, resolved)
+	}
 }
 
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {

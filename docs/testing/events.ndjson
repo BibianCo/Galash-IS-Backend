@@ -828,3 +828,16 @@
 {"v": 1, "defect": "D039", "t": "defect", "test": "T191", "run": "R118", "s": "closed", "note": "UPDATE condicionado por actualizado_en y 409 en PATCH de proyectos y eventos (contract-change); también T197"}
 {"v": 1, "defect": "D040", "t": "defect", "test": "T198", "run": "R118", "s": "closed", "note": "Rol galash_app con privilegios mínimos; la suite live pasa con la API conectada con ese rol"}
 {"v": 1, "id": "R119", "t": "run", "at": "2026-11-29T04:50:00Z", "area": "auth", "mode": "automated", "by": "agent", "cmd": "go test ./...", "note": "Validacion de correo_institucional / institutional_email en auth, member e imported_claim; 14 paquetes PASS."}
+{"v": 1, "id": "T201", "t": "test", "area": "auth", "p": "must", "name": "TestMatchImportedFallsBackToDeclaredInstitutionalEmail: matches por nombre derivado de correo_institucional declarado en identidad no verificada; lista vacía con correo inválido, ajeno o de otro dominio"}
+{"v": 1, "id": "T202", "t": "test", "area": "auth", "p": "must", "name": "TestRegisterFilesLinkRequestForDeclaredEmailMatch: link_id crea la cuenta y radica solicitud Radicada (usuario, importada, correo declarado) sin ejecutar ClaimImported"}
+{"v": 1, "id": "T203", "t": "test", "area": "auth", "p": "must", "name": "TestRegisterRejectsLinkIdThatDoesNotMatchDeclaredEmail: link_id fuera de las coincidencias ofrecidas o sin correo declarado -> ErrClaimNotAllowed y no crea solicitud"}
+{"v": 1, "id": "T204", "t": "test", "area": "auth", "p": "must", "name": "TestRegisterRejectsClaimAndLinkTogether: claim_id y link_id simultáneos -> ErrInvalidSignup"}
+{"v": 1, "id": "T205", "t": "test", "area": "auth", "p": "must", "name": "TestListLinkRequestsRequiresAdmin: lista con filtro estado solo para rol admin; ErrForbidden para estudiante"}
+{"v": 1, "id": "T206", "t": "test", "area": "auth", "p": "must", "name": "TestResolveLinkRequestValidatesInputAndCallsRepo: estado fuera de catálogo u observación vacía -> ErrInvalidLinkStatus; decisión válida llega al repositorio con id, observación y resolvente"}
+{"v": 1, "id": "R120", "t": "run", "at": "2026-11-29T14:10:00Z", "area": "auth", "mode": "automated", "by": "agent", "cmd": "go test ./...", "note": "Vinculación mediada por Admin (solicitudes_vinculacion, link_id, matches por correo declarado): 14 paquetes PASS incluyendo tests/auth con los 6 nuevos."}
+{"v": 1, "id": "X406", "t": "result", "run": "R120", "test": "T201", "s": "pass"}
+{"v": 1, "id": "X407", "t": "result", "run": "R120", "test": "T202", "s": "pass"}
+{"v": 1, "id": "X408", "t": "result", "run": "R120", "test": "T203", "s": "pass"}
+{"v": 1, "id": "X409", "t": "result", "run": "R120", "test": "T204", "s": "pass"}
+{"v": 1, "id": "X410", "t": "result", "run": "R120", "test": "T205", "s": "pass"}
+{"v": 1, "id": "X411", "t": "result", "run": "R120", "test": "T206", "s": "pass"}

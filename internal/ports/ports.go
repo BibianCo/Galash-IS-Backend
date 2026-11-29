@@ -31,6 +31,14 @@ type ImportedUserRepository interface {
 	ClaimImported(ctx context.Context, id string, user domain.User) (string, error)
 }
 
+// LinkRequestRepository stores account-link nominations and resolves them; approving
+// merges the applicant's identity into the imported account inside one transaction.
+type LinkRequestRepository interface {
+	CreateLinkRequest(ctx context.Context, userID, importedID, institutionalEmail string) error
+	ListLinkRequests(ctx context.Context, status string) ([]domain.LinkRequest, error)
+	ResolveLinkRequest(ctx context.Context, id, status, observation, resolverID string) (domain.LinkRequest, error)
+}
+
 type ProfilePhotoWriter interface {
 	SetPhotoURL(ctx context.Context, userID, photoURL string) error
 }
