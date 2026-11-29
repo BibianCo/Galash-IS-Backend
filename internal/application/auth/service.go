@@ -17,14 +17,15 @@ import (
 )
 
 type RegisterCommand struct {
-	Name           string
-	LastName       string
-	DocumentType   string
-	DocumentNumber string
-	Email          string
-	StudentCode    string
-	BirthDate      string
-	Phone          string
+	Name               string
+	LastName           string
+	DocumentType       string
+	DocumentNumber     string
+	Email              string
+	InstitutionalEmail string
+	StudentCode        string
+	BirthDate          string
+	Phone              string
 	// ClaimID is the id of an imported SGI account returned by MatchImported; empty means a normal sign-up.
 	ClaimID string
 }
@@ -88,18 +89,28 @@ func (s *Service) Register(ctx context.Context, token string, command RegisterCo
 	if !strings.EqualFold(strings.TrimSpace(command.Email), identity.Email) {
 		return RegisterResult{}, domain.ErrInvalidSignup
 	}
+	instEmail, ok := domain.NormalizeInstitutionalEmail(command.InstitutionalEmail)
+	if !ok {
+		return RegisterResult{}, domain.ErrInvalidSignup
+	}
+	if instEmail == "" {
+		if normalizedIdentity, isUPTC := domain.NormalizeInstitutionalEmail(identity.Email); isUPTC {
+			instEmail = normalizedIdentity
+		}
+	}
 
 	user := domain.User{
-		FirebaseUID:    identity.UID,
-		Name:           command.Name,
-		LastName:       command.LastName,
-		Email:          strings.TrimSpace(command.Email),
-		DocumentType:   command.DocumentType,
-		DocumentNumber: command.DocumentNumber,
-		StudentCode:    strings.TrimSpace(command.StudentCode),
-		BirthDate:      strings.TrimSpace(command.BirthDate),
-		Phone:          strings.TrimSpace(command.Phone),
-		Status:         "activo",
+		FirebaseUID:        identity.UID,
+		Name:               command.Name,
+		LastName:           command.LastName,
+		Email:              strings.TrimSpace(command.Email),
+		InstitutionalEmail: instEmail,
+		DocumentType:       command.DocumentType,
+		DocumentNumber:     command.DocumentNumber,
+		StudentCode:        strings.TrimSpace(command.StudentCode),
+		BirthDate:          strings.TrimSpace(command.BirthDate),
+		Phone:              strings.TrimSpace(command.Phone),
+		Status:             "activo",
 	}
 	var id string
 	if claimID := strings.TrimSpace(command.ClaimID); claimID != "" {

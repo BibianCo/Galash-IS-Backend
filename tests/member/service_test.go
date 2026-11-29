@@ -84,7 +84,38 @@ func TestUpdateSelfValidatesProvidedFields(t *testing.T) {
 	}
 	ok := "https://orcid.org/0000-0002-1825-0097"
 	date := "2001-05-20"
-	if _, err := s.UpdateSelf(ctx, "896ac946-b4d3-4527-887d-be37a655a748", memberapp.UpdateSelfCommand{ORCID: &ok, BirthDate: &date}); err != nil {
+	uptc := " Ana.Perez@UPTC.EDU.CO "
+	if _, err := s.UpdateSelf(ctx, "896ac946-b4d3-4527-887d-be37a655a748", memberapp.UpdateSelfCommand{ORCID: &ok, BirthDate: &date, InstitutionalEmail: &uptc}); err != nil {
 		t.Fatalf("UpdateSelf() valid fields error = %v, want nil", err)
+	}
+	badEmail := "ana@gmail.com"
+	if _, err := s.UpdateSelf(ctx, "896ac946-b4d3-4527-887d-be37a655a748", memberapp.UpdateSelfCommand{InstitutionalEmail: &badEmail}); !errors.Is(err, domain.ErrInvalidMember) {
+		t.Fatalf("UpdateSelf() non-UPTC institutional email error = %v, want ErrInvalidMember", err)
+	}
+	empty := ""
+	if _, err := s.UpdateSelf(ctx, "896ac946-b4d3-4527-887d-be37a655a748", memberapp.UpdateSelfCommand{InstitutionalEmail: &empty}); err != nil {
+		t.Fatalf("UpdateSelf() clear institutional email error = %v, want nil", err)
+	}
+}
+
+func TestGetHidesInstitutionalEmailFromPublicVisitors(t *testing.T) {
+	s := memberapp.NewService(&fakeRepository{profile: domain.MemberProfile{
+		ID:                 "896ac946-b4d3-4527-887d-be37a655a748",
+		Status:             "activo",
+		VisiblePublicly:    true,
+		Email:              "ana@gmail.com",
+		InstitutionalEmail: "ana.perez@uptc.edu.co",
+	}})
+
+	public, err := s.Get(context.Background(), "896ac946-b4d3-4527-887d-be37a655a748", false)
+	if err != nil {
+		t.Fatalf("Get(public) error = %v", err)
+	}
+	if public.Email != "" || public.InstitutionalEmail != "" {
+		t.Fatalf("public profile leaked emails: email=%q institutional=%q", public.Email, public.InstitutionalEmail)
+	}
+	private, err := s.Get(context.Background(), "896ac946-b4d3-4527-887d-be37a655a748", true)
+	if err != nil || private.InstitutionalEmail != "ana.perez@uptc.edu.co" {
+		t.Fatalf("Get(private) error = %v institutional = %q", err, private.InstitutionalEmail)
 	}
 }

@@ -131,6 +131,21 @@ func TestRegisterRejectsClaimThatDoesNotMatchIdentity(t *testing.T) {
 	}
 }
 
+func TestRegisterRejectsClaimWhenInstitutionalEmailIsSelfDeclaredOnly(t *testing.T) {
+	repo := &importedRepository{repository: &repository{}, imported: sgiImported()}
+	service := application.NewService(identityVerifier{identity: uptcIdentity("ana.personal@gmail.com", true)}, repo)
+	command := validRegistration()
+	command.Email = "ana.personal@gmail.com"
+	command.InstitutionalEmail = "ana.rojas05@uptc.edu.co"
+	command.ClaimID = "u-ana"
+	if _, err := service.Register(context.Background(), "firebase-token", command); !errors.Is(err, domain.ErrClaimNotAllowed) {
+		t.Fatalf("Register() with self-declared UPTC email error=%v, want ErrClaimNotAllowed", err)
+	}
+	if repo.claimedID != "" {
+		t.Fatalf("ClaimImported() must not run for unverified institutional email, got %q", repo.claimedID)
+	}
+}
+
 func TestClaimImportedKeepsRoleAndRejectsSecondClaim(t *testing.T) {
 	databaseURL := os.Getenv("TEST_DATABASE_URL")
 	if databaseURL == "" {

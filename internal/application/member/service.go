@@ -49,7 +49,7 @@ func (s *Service) Get(ctx context.Context, id string, private bool) (domain.Memb
 		return p, err
 	}
 	if !private {
-		p.Email, p.DocumentType, p.DocumentNumber, p.FirebaseUID = "", "", "", ""
+		p.Email, p.InstitutionalEmail, p.DocumentType, p.DocumentNumber, p.FirebaseUID = "", "", "", "", ""
 		if p.Status != "activo" || !p.VisiblePublicly {
 			return domain.MemberProfile{}, domain.ErrMemberNotFound
 		}
@@ -57,14 +57,23 @@ func (s *Service) Get(ctx context.Context, id string, private bool) (domain.Memb
 	return p, nil
 }
 func (s *Service) Create(ctx context.Context, c CreateCommand) (domain.MemberProfile, error) {
-	if strings.TrimSpace(c.FirebaseUID) == "" || strings.TrimSpace(c.Name) == "" || strings.TrimSpace(c.LastName) == "" || strings.TrimSpace(c.Email) == "" || !validateRole(c.Role) || !validURL(c.CvLAC) {
+	instEmail, ok := domain.NormalizeInstitutionalEmail(c.InstitutionalEmail)
+	if !ok || strings.TrimSpace(c.FirebaseUID) == "" || strings.TrimSpace(c.Name) == "" || strings.TrimSpace(c.LastName) == "" || strings.TrimSpace(c.Email) == "" || !validateRole(c.Role) || !validURL(c.CvLAC) {
 		return domain.MemberProfile{}, domain.ErrInvalidMember
 	}
+	c.InstitutionalEmail = instEmail
 	return s.repo.CreateMember(ctx, c)
 }
 func (s *Service) Update(ctx context.Context, id string, c UpdateCommand) (domain.MemberProfile, error) {
 	if _, err := uuid.Parse(strings.TrimSpace(id)); err != nil {
 		return domain.MemberProfile{}, domain.ErrMemberNotFound
+	}
+	if c.InstitutionalEmail != nil {
+		normalized, ok := domain.NormalizeInstitutionalEmail(*c.InstitutionalEmail)
+		if !ok {
+			return domain.MemberProfile{}, domain.ErrInvalidMember
+		}
+		c.InstitutionalEmail = &normalized
 	}
 	if c.Role != "" && !validateRole(c.Role) || c.CvLAC != nil && !validURL(*c.CvLAC) || c.GoogleScholar != nil && !validURL(*c.GoogleScholar) {
 		return domain.MemberProfile{}, domain.ErrInvalidMember
@@ -79,6 +88,13 @@ func (s *Service) UpdateSelf(ctx context.Context, id string, c UpdateSelfCommand
 		if _, err := time.Parse("2006-01-02", *c.BirthDate); err != nil {
 			return domain.MemberProfile{}, domain.ErrInvalidMember
 		}
+	}
+	if c.InstitutionalEmail != nil {
+		normalized, ok := domain.NormalizeInstitutionalEmail(*c.InstitutionalEmail)
+		if !ok {
+			return domain.MemberProfile{}, domain.ErrInvalidMember
+		}
+		c.InstitutionalEmail = &normalized
 	}
 	if c.CvLAC != nil && !validURL(*c.CvLAC) || c.GoogleScholar != nil && !validURL(*c.GoogleScholar) {
 		return domain.MemberProfile{}, domain.ErrInvalidMember

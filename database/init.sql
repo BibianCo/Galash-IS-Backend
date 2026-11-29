@@ -12,6 +12,7 @@ CREATE TABLE usuarios (
     telefono TEXT,
     foto_url TEXT,
     email TEXT NOT NULL,
+    correo_institucional TEXT,
     password_hash TEXT,
     rol TEXT NOT NULL DEFAULT 'visitante',
     estado TEXT NOT NULL DEFAULT 'activo',
@@ -393,3 +394,9 @@ BEGIN
   END IF;
   CREATE UNIQUE INDEX IF NOT EXISTS usuarios_email_lower_key ON usuarios (lower(email));
 END $$;
+
+-- Optional institutional UPTC e-mail associated with an account. Same as migrations/021_institutional_email.sql.
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS correo_institucional TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS usuarios_correo_institucional_lower_key
+  ON usuarios (lower(correo_institucional))
+  WHERE correo_institucional IS NOT NULL;

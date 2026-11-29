@@ -827,3 +827,4 @@
 {"v": 1, "defect": "D038", "t": "defect", "test": "T190", "run": "R118", "s": "closed", "note": "Servicio y CHECK de BD rechazan fecha de fin anterior al inicio"}
 {"v": 1, "defect": "D039", "t": "defect", "test": "T191", "run": "R118", "s": "closed", "note": "UPDATE condicionado por actualizado_en y 409 en PATCH de proyectos y eventos (contract-change); también T197"}
 {"v": 1, "defect": "D040", "t": "defect", "test": "T198", "run": "R118", "s": "closed", "note": "Rol galash_app con privilegios mínimos; la suite live pasa con la API conectada con ese rol"}
+{"v": 1, "id": "R119", "t": "run", "at": "2026-11-29T04:50:00Z", "area": "auth", "mode": "automated", "by": "agent", "cmd": "go test ./...", "note": "Validacion de correo_institucional / institutional_email en auth, member e imported_claim; 14 paquetes PASS."}

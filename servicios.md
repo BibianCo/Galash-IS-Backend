@@ -17,10 +17,11 @@ Sesion por cookie HttpOnly. `POST /auth/register` crea o sincroniza la cuenta,
 independiente de las solicitudes del M3. Requiere `Authorization: Bearer
 <FIREBASE_ID_TOKEN>` y `{"nombre","apellido","tipo_dni","dni","email",
 "fecha_nacimiento","telefono"}` obligatorios (`fecha_nacimiento` en `AAAA-MM-DD`)
-más `codigo_estudiantil` opcional; sin password ni rol, email igual al token.
-`409` si `dni` o `codigo_estudiantil` ya son de otra cuenta. El rol nuevo es
-`visitante` y el re-registro conserva el rol existente. `GET /users/me`
-devuelve además `document_type`, `document_number`, `student_code`,
+más `codigo_estudiantil` y `correo_institucional` (`@uptc.edu.co`) opcionales; sin
+password ni rol, email igual al token. `409` si `dni`, `codigo_estudiantil`, `email`
+o `correo_institucional` ya son de otra cuenta. El rol nuevo es `visitante` y el
+re-registro conserva el rol existente. `GET /users/me` devuelve además
+`institutional_email`, `document_type`, `document_number`, `student_code`,
 `birth_date` y `phone` para prellenar formularios, y `managed_seedbed_ids`
 (semilleros que el usuario dirige o en los que es delegado; `[]` si ninguno)
 y `photo_url` (enlace de la imagen de perfil; `""` si no hay).
@@ -49,7 +50,7 @@ fecha de nacimiento. Rutas en `internal/adapters/inbound/http/handler.go`.
 | POST | `/auth/sessions` | crea sesion | M1 | [x] |
 | DELETE | `/auth/sessions/current` | cierra sesion | M1 | [x] |
 | GET | `/users/me` | perfil y roles | M1 | [x] |
-| PATCH | `/users/me` | edita datos propios: teléfono, fecha nacimiento, área, formación, orcid, cvlac, google_scholar, visibilidad | M1 | [ ] |
+| PATCH | `/users/me` | edita datos propios: teléfono, fecha nacimiento, correo institucional (`@uptc.edu.co`), área, formación, orcid, cvlac, google_scholar, visibilidad | M1 | [ ] |
 | PUT | `/users/me/photo` | guarda URL de foto de perfil | M1 | [x] |
 | PUT | `/users/{userId}/photo` | Admin reemplaza o quita (`""`) la URL de foto de otra cuenta | M1 | [x] |
 | GET | `/members` | dir. publico | M5 | [x] |

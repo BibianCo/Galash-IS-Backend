@@ -28,15 +28,16 @@ import (
 )
 
 type registerRequest struct {
-	Nombre   string `json:"nombre"`
-	Apellido string `json:"apellido"`
-	TipoDNI  string `json:"tipo_dni"`
-	DNI      string `json:"dni"`
-	Email    string `json:"email"`
-	Codigo   string `json:"codigo_estudiantil"`
-	Fecha    string `json:"fecha_nacimiento"`
-	Telefono string `json:"telefono"`
-	ClaimID  string `json:"claim_id"`
+	Nombre              string `json:"nombre"`
+	Apellido            string `json:"apellido"`
+	TipoDNI             string `json:"tipo_dni"`
+	DNI                 string `json:"dni"`
+	Email               string `json:"email"`
+	CorreoInstitucional string `json:"correo_institucional"`
+	Codigo              string `json:"codigo_estudiantil"`
+	Fecha               string `json:"fecha_nacimiento"`
+	Telefono            string `json:"telefono"`
+	ClaimID             string `json:"claim_id"`
 }
 
 type sessionRequest struct {
@@ -1427,21 +1428,22 @@ type roleRequest struct {
 }
 
 type memberRequest struct {
-	FirebaseUID     string   `json:"firebase_uid"`
-	Name            string   `json:"name"`
-	LastName        string   `json:"last_name"`
-	Email           string   `json:"email"`
-	DocumentType    string   `json:"document_type"`
-	DocumentNumber  string   `json:"document_number"`
-	Role            string   `json:"role"`
-	Area            string   `json:"area"`
-	Formation       string   `json:"formation"`
-	ORCID           string   `json:"orcid"`
-	CvLAC           *string  `json:"cvlac"`
-	GoogleScholar   *string  `json:"google_scholar"`
-	VisiblePublicly *bool    `json:"visible_publicly"`
-	SeedbedIDs      []string `json:"seedbed_ids"`
-	Status          string   `json:"status"`
+	FirebaseUID        string   `json:"firebase_uid"`
+	Name               string   `json:"name"`
+	LastName           string   `json:"last_name"`
+	Email              string   `json:"email"`
+	InstitutionalEmail *string  `json:"institutional_email"`
+	DocumentType       string   `json:"document_type"`
+	DocumentNumber     string   `json:"document_number"`
+	Role               string   `json:"role"`
+	Area               string   `json:"area"`
+	Formation          string   `json:"formation"`
+	ORCID              string   `json:"orcid"`
+	CvLAC              *string  `json:"cvlac"`
+	GoogleScholar      *string  `json:"google_scholar"`
+	VisiblePublicly    *bool    `json:"visible_publicly"`
+	SeedbedIDs         []string `json:"seedbed_ids"`
+	Status             string   `json:"status"`
 }
 
 func (h *Handler) memberReady(w http.ResponseWriter) bool {
@@ -1515,7 +1517,11 @@ func (h *Handler) createMember(w http.ResponseWriter, r *http.Request) {
 	if q.GoogleScholar != nil {
 		googleScholar = *q.GoogleScholar
 	}
-	p, err := h.members.Create(r.Context(), memberapp.CreateCommand{FirebaseUID: q.FirebaseUID, Name: q.Name, LastName: q.LastName, Email: q.Email, DocumentType: q.DocumentType, DocumentNumber: q.DocumentNumber, Role: q.Role, Area: q.Area, Formation: q.Formation, ORCID: q.ORCID, CvLAC: cvlac, GoogleScholar: googleScholar, VisiblePublicly: q.VisiblePublicly == nil || *q.VisiblePublicly, SeedbedIDs: q.SeedbedIDs})
+	institutionalEmail := ""
+	if q.InstitutionalEmail != nil {
+		institutionalEmail = *q.InstitutionalEmail
+	}
+	p, err := h.members.Create(r.Context(), memberapp.CreateCommand{FirebaseUID: q.FirebaseUID, Name: q.Name, LastName: q.LastName, Email: q.Email, InstitutionalEmail: institutionalEmail, DocumentType: q.DocumentType, DocumentNumber: q.DocumentNumber, Role: q.Role, Area: q.Area, Formation: q.Formation, ORCID: q.ORCID, CvLAC: cvlac, GoogleScholar: googleScholar, VisiblePublicly: q.VisiblePublicly == nil || *q.VisiblePublicly, SeedbedIDs: q.SeedbedIDs})
 	if errors.Is(err, domain.ErrInvalidMember) {
 		writeError(w, 400, err.Error())
 		return
@@ -1575,7 +1581,7 @@ func (h *Handler) updateMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "cuerpo JSON inválido")
 		return
 	}
-	p, err := h.members.Update(r.Context(), r.PathValue("id"), memberapp.UpdateCommand{Name: q.Name, LastName: q.LastName, Email: q.Email, DocumentType: q.DocumentType, DocumentNumber: q.DocumentNumber, Role: q.Role, Area: q.Area, Formation: q.Formation, ORCID: q.ORCID, CvLAC: q.CvLAC, GoogleScholar: q.GoogleScholar, VisiblePublicly: q.VisiblePublicly, SeedbedIDs: q.SeedbedIDs})
+	p, err := h.members.Update(r.Context(), r.PathValue("id"), memberapp.UpdateCommand{Name: q.Name, LastName: q.LastName, Email: q.Email, InstitutionalEmail: q.InstitutionalEmail, DocumentType: q.DocumentType, DocumentNumber: q.DocumentNumber, Role: q.Role, Area: q.Area, Formation: q.Formation, ORCID: q.ORCID, CvLAC: q.CvLAC, GoogleScholar: q.GoogleScholar, VisiblePublicly: q.VisiblePublicly, SeedbedIDs: q.SeedbedIDs})
 	if errors.Is(err, domain.ErrInvalidMember) {
 		writeError(w, 400, err.Error())
 		return
@@ -1606,26 +1612,31 @@ func (h *Handler) updateMyProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var q struct {
-		Phone           *string `json:"phone"`
-		BirthDate       *string `json:"birth_date"`
-		Area            *string `json:"area"`
-		Formation       *string `json:"formation"`
-		ORCID           *string `json:"orcid"`
-		CvLAC           *string `json:"cvlac"`
-		GoogleScholar   *string `json:"google_scholar"`
-		VisiblePublicly *bool   `json:"visible_publicly"`
+		Phone              *string `json:"phone"`
+		BirthDate          *string `json:"birth_date"`
+		InstitutionalEmail *string `json:"institutional_email"`
+		Area               *string `json:"area"`
+		Formation          *string `json:"formation"`
+		ORCID              *string `json:"orcid"`
+		CvLAC              *string `json:"cvlac"`
+		GoogleScholar      *string `json:"google_scholar"`
+		VisiblePublicly    *bool   `json:"visible_publicly"`
 	}
 	if json.NewDecoder(r.Body).Decode(&q) != nil {
 		writeError(w, 400, "cuerpo JSON inválido")
 		return
 	}
-	p, err := h.members.UpdateSelf(r.Context(), a.ID, memberapp.UpdateSelfCommand{Phone: q.Phone, BirthDate: q.BirthDate, Area: q.Area, Formation: q.Formation, ORCID: q.ORCID, CvLAC: q.CvLAC, GoogleScholar: q.GoogleScholar, VisiblePublicly: q.VisiblePublicly})
+	p, err := h.members.UpdateSelf(r.Context(), a.ID, memberapp.UpdateSelfCommand{Phone: q.Phone, BirthDate: q.BirthDate, InstitutionalEmail: q.InstitutionalEmail, Area: q.Area, Formation: q.Formation, ORCID: q.ORCID, CvLAC: q.CvLAC, GoogleScholar: q.GoogleScholar, VisiblePublicly: q.VisiblePublicly})
 	if errors.Is(err, domain.ErrInvalidMember) {
 		writeError(w, 400, err.Error())
 		return
 	}
 	if errors.Is(err, domain.ErrMemberNotFound) {
 		writeError(w, 404, err.Error())
+		return
+	}
+	if errors.Is(err, domain.ErrDuplicateIdentity) {
+		writeError(w, 409, err.Error())
 		return
 	}
 	if err != nil {
@@ -1710,7 +1721,7 @@ func (h *Handler) adminMembers(w http.ResponseWriter, r *http.Request) {
 	}
 	profiles := make([]domain.AdminProfile, 0, len(users))
 	for _, user := range users {
-		profiles = append(profiles, domain.AdminProfile{ID: user.ID, FirebaseUID: user.FirebaseUID, Name: user.Name, LastName: user.LastName, Email: user.Email, DocumentType: user.DocumentType, DocumentNumber: user.DocumentNumber, Role: user.Role, Status: user.Status})
+		profiles = append(profiles, domain.AdminProfile{ID: user.ID, FirebaseUID: user.FirebaseUID, Name: user.Name, LastName: user.LastName, Email: user.Email, InstitutionalEmail: user.InstitutionalEmail, DocumentType: user.DocumentType, DocumentNumber: user.DocumentNumber, Role: user.Role, Status: user.Status})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"users": profiles})
 }
@@ -1933,8 +1944,8 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 	result, err := h.service.Register(r.Context(), token, application.RegisterCommand{
 		Name: request.Nombre, LastName: request.Apellido,
 		DocumentType: request.TipoDNI, DocumentNumber: request.DNI,
-		Email: request.Email, StudentCode: request.Codigo,
-		BirthDate: request.Fecha, Phone: request.Telefono,
+		Email: request.Email, InstitutionalEmail: request.CorreoInstitucional,
+		StudentCode: request.Codigo, BirthDate: request.Fecha, Phone: request.Telefono,
 		ClaimID: request.ClaimID,
 	})
 	if errors.Is(err, domain.ErrIncompleteIdentity) || errors.Is(err, domain.ErrInvalidSignup) {
