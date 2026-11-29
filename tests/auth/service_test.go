@@ -520,3 +520,47 @@ func TestRegisterStoresOptionalStudentCode(t *testing.T) {
 		t.Fatalf("Register() error=%v student code=%q", err, repository.upsertedUser.StudentCode)
 	}
 }
+
+func TestRegisterValidatesAndNormalizesOptionalInstitutionalEmail(t *testing.T) {
+	t.Run("accepts and lowercases @uptc.edu.co with external Google account", func(t *testing.T) {
+		repo := &repository{user: domain.User{ID: "user-id"}}
+		command := validRegistration()
+		command.Email = "ana.personal@gmail.com"
+		command.InstitutionalEmail = " Ana.Perez05@UPTC.EDU.CO "
+		_, err := application.NewService(identityVerifier{identity: domain.Identity{UID: "firebase-id", Email: "ana.personal@gmail.com"}}, repo).
+			Register(context.Background(), "token", command)
+		if err != nil {
+			t.Fatalf("Register() error=%v", err)
+		}
+		if repo.upsertedUser.Email != "ana.personal@gmail.com" || repo.upsertedUser.InstitutionalEmail != "ana.perez05@uptc.edu.co" {
+			t.Fatalf("saved emails email=%q institutional=%q", repo.upsertedUser.Email, repo.upsertedUser.InstitutionalEmail)
+		}
+	})
+
+	t.Run("rejects non-UPTC institutional email", func(t *testing.T) {
+		for _, bad := range []string{"ana@gmail.com", "ana@mail.uptc.edu.co", "ana..perez@uptc.edu.co", "@uptc.edu.co", "not-an-email"} {
+			repo := &repository{user: domain.User{ID: "user-id"}}
+			command := validRegistration()
+			command.InstitutionalEmail = bad
+			_, err := application.NewService(identityVerifier{identity: domain.Identity{UID: "firebase-id", Email: "ana@example.com"}}, repo).
+				Register(context.Background(), "token", command)
+			if !errors.Is(err, domain.ErrInvalidSignup) {
+				t.Fatalf("institutional email %q: error=%v, want ErrInvalidSignup", bad, err)
+			}
+			if repo.upsertedUser != (domain.User{}) {
+				t.Fatalf("invalid institutional email %q was persisted", bad)
+			}
+		}
+	})
+
+	t.Run("auto-fills institutional email when Google token already uses @uptc.edu.co", func(t *testing.T) {
+		repo := &repository{user: domain.User{ID: "user-id"}}
+		command := validRegistration()
+		command.Email = "Ana.Perez@UPTC.EDU.CO"
+		_, err := application.NewService(identityVerifier{identity: domain.Identity{UID: "firebase-id", Email: "ana.perez@uptc.edu.co"}}, repo).
+			Register(context.Background(), "token", command)
+		if err != nil || repo.upsertedUser.InstitutionalEmail != "ana.perez@uptc.edu.co" {
+			t.Fatalf("Register() error=%v institutional=%q", err, repo.upsertedUser.InstitutionalEmail)
+		}
+	})
+}

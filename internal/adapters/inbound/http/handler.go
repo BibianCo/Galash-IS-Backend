@@ -28,15 +28,17 @@ import (
 )
 
 type registerRequest struct {
-	Nombre   string `json:"nombre"`
-	Apellido string `json:"apellido"`
-	TipoDNI  string `json:"tipo_dni"`
-	DNI      string `json:"dni"`
-	Email    string `json:"email"`
-	Codigo   string `json:"codigo_estudiantil"`
-	Fecha    string `json:"fecha_nacimiento"`
-	Telefono string `json:"telefono"`
-	ClaimID  string `json:"claim_id"`
+	Nombre              string `json:"nombre"`
+	Apellido            string `json:"apellido"`
+	TipoDNI             string `json:"tipo_dni"`
+	DNI                 string `json:"dni"`
+	Email               string `json:"email"`
+	CorreoInstitucional string `json:"correo_institucional"`
+	Codigo              string `json:"codigo_estudiantil"`
+	Fecha               string `json:"fecha_nacimiento"`
+	Telefono            string `json:"telefono"`
+	ClaimID             string `json:"claim_id"`
+	LinkID              string `json:"link_id"`
 }
 
 type sessionRequest struct {
@@ -132,6 +134,7 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("POST /auth/sessions", h.createSession)
 	mux.HandleFunc("DELETE /auth/sessions/current", h.deleteSession)
 	mux.HandleFunc("GET /users/me", h.currentUser)
+	mux.HandleFunc("PATCH /users/me", h.updateMyProfile)
 	mux.HandleFunc("PUT /users/me/photo", h.setProfilePhoto)
 	mux.HandleFunc("PUT /users/{userId}/photo", h.setUserPhoto)
 	mux.HandleFunc("GET /members", h.publicMembers)
@@ -158,6 +161,8 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("GET /admin/registration-requests", h.listRegistrationRequests)
 	mux.HandleFunc("GET /admin/registration-requests/{id}", h.registrationDetail)
 	mux.HandleFunc("PATCH /admin/registration-requests/{id}/status", h.updateRegistrationStatus)
+	mux.HandleFunc("GET /admin/link-requests", h.listLinkRequests)
+	mux.HandleFunc("PATCH /admin/link-requests/{id}/status", h.updateLinkRequestStatus)
 	mux.HandleFunc("GET /seedbeds/{seedbedId}/activities", h.listActivities)
 	mux.HandleFunc("POST /seedbeds/{seedbedId}/activities", h.createActivity)
 	mux.HandleFunc("GET /activities/{id}", h.getActivity)
@@ -1426,20 +1431,22 @@ type roleRequest struct {
 }
 
 type memberRequest struct {
-	FirebaseUID     string   `json:"firebase_uid"`
-	Name            string   `json:"name"`
-	LastName        string   `json:"last_name"`
-	Email           string   `json:"email"`
-	DocumentType    string   `json:"document_type"`
-	DocumentNumber  string   `json:"document_number"`
-	Role            string   `json:"role"`
-	Area            string   `json:"area"`
-	Formation       string   `json:"formation"`
-	ORCID           string   `json:"orcid"`
-	CvLAC           *string  `json:"cvlac"`
-	VisiblePublicly *bool    `json:"visible_publicly"`
-	SeedbedIDs      []string `json:"seedbed_ids"`
-	Status          string   `json:"status"`
+	FirebaseUID        string   `json:"firebase_uid"`
+	Name               string   `json:"name"`
+	LastName           string   `json:"last_name"`
+	Email              string   `json:"email"`
+	InstitutionalEmail *string  `json:"institutional_email"`
+	DocumentType       string   `json:"document_type"`
+	DocumentNumber     string   `json:"document_number"`
+	Role               string   `json:"role"`
+	Area               string   `json:"area"`
+	Formation          string   `json:"formation"`
+	ORCID              string   `json:"orcid"`
+	CvLAC              *string  `json:"cvlac"`
+	GoogleScholar      *string  `json:"google_scholar"`
+	VisiblePublicly    *bool    `json:"visible_publicly"`
+	SeedbedIDs         []string `json:"seedbed_ids"`
+	Status             string   `json:"status"`
 }
 
 func (h *Handler) memberReady(w http.ResponseWriter) bool {
@@ -1509,7 +1516,15 @@ func (h *Handler) createMember(w http.ResponseWriter, r *http.Request) {
 	if q.CvLAC != nil {
 		cvlac = *q.CvLAC
 	}
-	p, err := h.members.Create(r.Context(), memberapp.CreateCommand{FirebaseUID: q.FirebaseUID, Name: q.Name, LastName: q.LastName, Email: q.Email, DocumentType: q.DocumentType, DocumentNumber: q.DocumentNumber, Role: q.Role, Area: q.Area, Formation: q.Formation, ORCID: q.ORCID, CvLAC: cvlac, VisiblePublicly: q.VisiblePublicly == nil || *q.VisiblePublicly, SeedbedIDs: q.SeedbedIDs})
+	googleScholar := ""
+	if q.GoogleScholar != nil {
+		googleScholar = *q.GoogleScholar
+	}
+	institutionalEmail := ""
+	if q.InstitutionalEmail != nil {
+		institutionalEmail = *q.InstitutionalEmail
+	}
+	p, err := h.members.Create(r.Context(), memberapp.CreateCommand{FirebaseUID: q.FirebaseUID, Name: q.Name, LastName: q.LastName, Email: q.Email, InstitutionalEmail: institutionalEmail, DocumentType: q.DocumentType, DocumentNumber: q.DocumentNumber, Role: q.Role, Area: q.Area, Formation: q.Formation, ORCID: q.ORCID, CvLAC: cvlac, GoogleScholar: googleScholar, VisiblePublicly: q.VisiblePublicly == nil || *q.VisiblePublicly, SeedbedIDs: q.SeedbedIDs})
 	if errors.Is(err, domain.ErrInvalidMember) {
 		writeError(w, 400, err.Error())
 		return
@@ -1569,7 +1584,7 @@ func (h *Handler) updateMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "cuerpo JSON inválido")
 		return
 	}
-	p, err := h.members.Update(r.Context(), r.PathValue("id"), memberapp.UpdateCommand{Name: q.Name, LastName: q.LastName, Email: q.Email, DocumentType: q.DocumentType, DocumentNumber: q.DocumentNumber, Role: q.Role, Area: q.Area, Formation: q.Formation, ORCID: q.ORCID, CvLAC: q.CvLAC, VisiblePublicly: q.VisiblePublicly, SeedbedIDs: q.SeedbedIDs})
+	p, err := h.members.Update(r.Context(), r.PathValue("id"), memberapp.UpdateCommand{Name: q.Name, LastName: q.LastName, Email: q.Email, InstitutionalEmail: q.InstitutionalEmail, DocumentType: q.DocumentType, DocumentNumber: q.DocumentNumber, Role: q.Role, Area: q.Area, Formation: q.Formation, ORCID: q.ORCID, CvLAC: q.CvLAC, GoogleScholar: q.GoogleScholar, VisiblePublicly: q.VisiblePublicly, SeedbedIDs: q.SeedbedIDs})
 	if errors.Is(err, domain.ErrInvalidMember) {
 		writeError(w, 400, err.Error())
 		return
@@ -1588,6 +1603,52 @@ func (h *Handler) updateMember(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, p)
 }
+// updateMyProfile edits only non-identity fields of the session's own account:
+// personal data on usuarios and academic links on perfil_investigador. Identity,
+// role, status and seedbed links are rejected by omission.
+func (h *Handler) updateMyProfile(w http.ResponseWriter, r *http.Request) {
+	if !h.memberReady(w) {
+		return
+	}
+	a, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	var q struct {
+		Phone              *string `json:"phone"`
+		BirthDate          *string `json:"birth_date"`
+		InstitutionalEmail *string `json:"institutional_email"`
+		Area               *string `json:"area"`
+		Formation          *string `json:"formation"`
+		ORCID              *string `json:"orcid"`
+		CvLAC              *string `json:"cvlac"`
+		GoogleScholar      *string `json:"google_scholar"`
+		VisiblePublicly    *bool   `json:"visible_publicly"`
+	}
+	if json.NewDecoder(r.Body).Decode(&q) != nil {
+		writeError(w, 400, "cuerpo JSON inválido")
+		return
+	}
+	p, err := h.members.UpdateSelf(r.Context(), a.ID, memberapp.UpdateSelfCommand{Phone: q.Phone, BirthDate: q.BirthDate, InstitutionalEmail: q.InstitutionalEmail, Area: q.Area, Formation: q.Formation, ORCID: q.ORCID, CvLAC: q.CvLAC, GoogleScholar: q.GoogleScholar, VisiblePublicly: q.VisiblePublicly})
+	if errors.Is(err, domain.ErrInvalidMember) {
+		writeError(w, 400, err.Error())
+		return
+	}
+	if errors.Is(err, domain.ErrMemberNotFound) {
+		writeError(w, 404, err.Error())
+		return
+	}
+	if errors.Is(err, domain.ErrDuplicateIdentity) {
+		writeError(w, 409, err.Error())
+		return
+	}
+	if err != nil {
+		writeError(w, 500, "no fue posible actualizar el perfil")
+		return
+	}
+	writeJSON(w, 200, p)
+}
+
 func (h *Handler) setMemberStatus(w http.ResponseWriter, r *http.Request) {
 	if !h.memberReady(w) {
 		return
@@ -1663,7 +1724,7 @@ func (h *Handler) adminMembers(w http.ResponseWriter, r *http.Request) {
 	}
 	profiles := make([]domain.AdminProfile, 0, len(users))
 	for _, user := range users {
-		profiles = append(profiles, domain.AdminProfile{ID: user.ID, FirebaseUID: user.FirebaseUID, Name: user.Name, LastName: user.LastName, Email: user.Email, DocumentType: user.DocumentType, DocumentNumber: user.DocumentNumber, Role: user.Role, Status: user.Status})
+		profiles = append(profiles, domain.AdminProfile{ID: user.ID, FirebaseUID: user.FirebaseUID, Name: user.Name, LastName: user.LastName, Email: user.Email, InstitutionalEmail: user.InstitutionalEmail, DocumentType: user.DocumentType, DocumentNumber: user.DocumentNumber, Role: user.Role, Status: user.Status})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"users": profiles})
 }
@@ -1886,9 +1947,9 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 	result, err := h.service.Register(r.Context(), token, application.RegisterCommand{
 		Name: request.Nombre, LastName: request.Apellido,
 		DocumentType: request.TipoDNI, DocumentNumber: request.DNI,
-		Email: request.Email, StudentCode: request.Codigo,
-		BirthDate: request.Fecha, Phone: request.Telefono,
-		ClaimID: request.ClaimID,
+		Email: request.Email, InstitutionalEmail: request.CorreoInstitucional,
+		StudentCode: request.Codigo, BirthDate: request.Fecha, Phone: request.Telefono,
+		ClaimID: request.ClaimID, LinkID: request.LinkID,
 	})
 	if errors.Is(err, domain.ErrIncompleteIdentity) || errors.Is(err, domain.ErrInvalidSignup) {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -1928,7 +1989,7 @@ func (h *Handler) registerMatches(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
-	users, err := h.service.MatchImported(r.Context(), token)
+	users, err := h.service.MatchImported(r.Context(), token, r.URL.Query().Get("correo_institucional"))
 	if errors.Is(err, domain.ErrInvalidIdentity) {
 		writeError(w, http.StatusUnauthorized, "token de Firebase inválido")
 		return
@@ -1942,6 +2003,58 @@ func (h *Handler) registerMatches(w http.ResponseWriter, r *http.Request) {
 		matches = append(matches, registerMatch{ID: u.ID, Name: strings.TrimSpace(u.Name + " " + u.LastName), Role: u.Role})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"matches": matches})
+}
+
+func (h *Handler) listLinkRequests(w http.ResponseWriter, r *http.Request) {
+	token, err := sessionToken(r)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "sesión requerida")
+		return
+	}
+	requests, err := h.service.ListLinkRequests(r.Context(), token, r.URL.Query().Get("estado"))
+	switch {
+	case errors.Is(err, domain.ErrInvalidSession):
+		invalidSession(w, r, "sesión inválida o expirada")
+	case errors.Is(err, domain.ErrForbidden):
+		writeError(w, http.StatusForbidden, "se requiere rol admin")
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "no fue posible consultar las solicitudes de vinculación")
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"requests": requests})
+	}
+}
+
+func (h *Handler) updateLinkRequestStatus(w http.ResponseWriter, r *http.Request) {
+	token, err := sessionToken(r)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "sesión requerida")
+		return
+	}
+	var request struct {
+		Estado      string `json:"estado"`
+		Observacion string `json:"observacion"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		writeError(w, http.StatusBadRequest, "cuerpo JSON inválido")
+		return
+	}
+	resolved, err := h.service.ResolveLinkRequest(r.Context(), token, r.PathValue("id"), request.Estado, request.Observacion)
+	switch {
+	case errors.Is(err, domain.ErrInvalidSession):
+		invalidSession(w, r, "sesión inválida o expirada")
+	case errors.Is(err, domain.ErrForbidden):
+		writeError(w, http.StatusForbidden, "se requiere rol admin")
+	case errors.Is(err, domain.ErrInvalidLinkStatus), errors.Is(err, domain.ErrInvalidRegistrationTransition):
+		writeError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, domain.ErrLinkRequestNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, domain.ErrClaimNotAllowed), errors.Is(err, domain.ErrDuplicateIdentity), errors.Is(err, domain.ErrUserNotRegistered):
+		writeError(w, http.StatusConflict, err.Error())
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "no fue posible resolver la solicitud de vinculación")
+	default:
+		writeJSON(w, http.StatusOK, resolved)
+	}
 }
 
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {

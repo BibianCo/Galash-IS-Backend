@@ -71,7 +71,7 @@ func TestMatchImportedUsesVerifiedInstitutionalEmail(t *testing.T) {
 	for _, c := range cases {
 		repo := &importedRepository{repository: &repository{}, imported: sgiImported()}
 		service := application.NewService(identityVerifier{identity: uptcIdentity(c.email, c.verified)}, repo)
-		got, err := service.MatchImported(context.Background(), "firebase-token")
+		got, err := service.MatchImported(context.Background(), "firebase-token", "")
 		if err != nil {
 			t.Fatalf("%s: MatchImported() error=%v", c.email, err)
 		}
@@ -84,7 +84,7 @@ func TestMatchImportedUsesVerifiedInstitutionalEmail(t *testing.T) {
 func TestMatchImportedRejectsInvalidToken(t *testing.T) {
 	repo := &importedRepository{repository: &repository{}, imported: sgiImported()}
 	service := application.NewService(identityVerifier{err: errors.New("bad token")}, repo)
-	if _, err := service.MatchImported(context.Background(), "x"); !errors.Is(err, domain.ErrInvalidIdentity) {
+	if _, err := service.MatchImported(context.Background(), "x", ""); !errors.Is(err, domain.ErrInvalidIdentity) {
 		t.Fatalf("MatchImported() error=%v, want ErrInvalidIdentity", err)
 	}
 }
@@ -128,6 +128,21 @@ func TestRegisterRejectsClaimThatDoesNotMatchIdentity(t *testing.T) {
 		if repo.claimedID != "" {
 			t.Fatalf("ClaimImported() must not run, got %q", repo.claimedID)
 		}
+	}
+}
+
+func TestRegisterRejectsClaimWhenInstitutionalEmailIsSelfDeclaredOnly(t *testing.T) {
+	repo := &importedRepository{repository: &repository{}, imported: sgiImported()}
+	service := application.NewService(identityVerifier{identity: uptcIdentity("ana.personal@gmail.com", true)}, repo)
+	command := validRegistration()
+	command.Email = "ana.personal@gmail.com"
+	command.InstitutionalEmail = "ana.rojas05@uptc.edu.co"
+	command.ClaimID = "u-ana"
+	if _, err := service.Register(context.Background(), "firebase-token", command); !errors.Is(err, domain.ErrClaimNotAllowed) {
+		t.Fatalf("Register() with self-declared UPTC email error=%v, want ErrClaimNotAllowed", err)
+	}
+	if repo.claimedID != "" {
+		t.Fatalf("ClaimImported() must not run for unverified institutional email, got %q", repo.claimedID)
 	}
 }
 

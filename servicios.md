@@ -17,10 +17,11 @@ Sesion por cookie HttpOnly. `POST /auth/register` crea o sincroniza la cuenta,
 independiente de las solicitudes del M3. Requiere `Authorization: Bearer
 <FIREBASE_ID_TOKEN>` y `{"nombre","apellido","tipo_dni","dni","email",
 "fecha_nacimiento","telefono"}` obligatorios (`fecha_nacimiento` en `AAAA-MM-DD`)
-más `codigo_estudiantil` opcional; sin password ni rol, email igual al token.
-`409` si `dni` o `codigo_estudiantil` ya son de otra cuenta. El rol nuevo es
-`visitante` y el re-registro conserva el rol existente. `GET /users/me`
-devuelve además `document_type`, `document_number`, `student_code`,
+más `codigo_estudiantil` y `correo_institucional` (`@uptc.edu.co`) opcionales; sin
+password ni rol, email igual al token. `409` si `dni`, `codigo_estudiantil`, `email`
+o `correo_institucional` ya son de otra cuenta. El rol nuevo es `visitante` y el
+re-registro conserva el rol existente. `GET /users/me` devuelve además
+`institutional_email`, `document_type`, `document_number`, `student_code`,
 `birth_date` y `phone` para prellenar formularios, y `managed_seedbed_ids`
 (semilleros que el usuario dirige o en los que es delegado; `[]` si ninguno)
 y `photo_url` (enlace de la imagen de perfil; `""` si no hay).
@@ -33,6 +34,16 @@ reclamar que coinciden con el correo verificado `primernombre.apellido[NN]@uptc.
 lista vacía en otro caso, `401` token inválido. Usar tras `403 REGISTRATION_REQUIRED`
 para preguntar "¿Eres X?". Si confirma, `POST /auth/register` con `claim_id`
 vincula esa cuenta (conserva rol y perfil); `409` si no coincide o ya fue reclamada.
+Con identidad no verificada (p. ej. gmail), `?correo_institucional=` deriva el
+nombre del correo declarado y devuelve las mismas coincidencias; la elección viaja
+como `link_id` en `POST /auth/register` (excluyente con `claim_id`, `400` si llegan
+ambos): crea la cuenta y una solicitud `Radicada` que el Admin lista en
+`GET /admin/link-requests` (`?estado=` opcional) y resuelve en
+`PATCH /admin/link-requests/{id}/status` con `{"estado","observacion"}`
+(observación obligatoria; `403` sin rol admin, `404` si no existe). Aprobar fusiona:
+la cuenta importada conserva id, rol, semillero y trayectoria, recibe la identidad
+del solicitante, y la cuenta nueva queda inactiva; ambas resoluciones notifican por
+`notificaciones`. `409` si la importada ya fue reclamada o el solicitante no existe.
 
 `POST /registration-requests` (Únete) exige sesión (`401` sin ella) y
 `seedbedId` obligatorio (`400` si falta o no existe). No envía
@@ -44,11 +55,12 @@ fecha de nacimiento. Rutas en `internal/adapters/inbound/http/handler.go`.
 | Metodo | Ruta | Descripcion | Contrato | Uso |
 |---|---|---|---|---|
 | GET | `/health` | salud y bd | - | [ ] |
-| POST | `/auth/register` | alta por token (`claim_id` opcional) | M1 | [x] |
-| GET | `/auth/register/matches` | integrantes SGI que coinciden con el correo | M1 | [x] |
+| POST | `/auth/register` | alta por token (`claim_id` o `link_id` opcional, excluyentes) | M1 | [x] |
+| GET | `/auth/register/matches` | integrantes SGI que coinciden con el correo (verificado o `correo_institucional` declarado) | M1 | [x] |
 | POST | `/auth/sessions` | crea sesion | M1 | [x] |
 | DELETE | `/auth/sessions/current` | cierra sesion | M1 | [x] |
 | GET | `/users/me` | perfil y roles | M1 | [x] |
+| PATCH | `/users/me` | edita datos propios: teléfono, fecha nacimiento, correo institucional (`@uptc.edu.co`), área, formación, orcid, cvlac, google_scholar, visibilidad | M1 | [ ] |
 | PUT | `/users/me/photo` | guarda URL de foto de perfil | M1 | [x] |
 | PUT | `/users/{userId}/photo` | Admin reemplaza o quita (`""`) la URL de foto de otra cuenta | M1 | [x] |
 | GET | `/members` | dir. publico | M5 | [x] |
@@ -75,6 +87,8 @@ fecha de nacimiento. Rutas en `internal/adapters/inbound/http/handler.go`.
 | GET | `/admin/registration-requests` | lista; Admin todas, director/delegado las de sus semilleros | M3 | [x] |
 | GET | `/admin/registration-requests/{id}` | detalle e historial; Admin o gestor del semillero | M3 | [x] |
 | PATCH | `/admin/registration-requests/{id}/status` | actualiza estado; Admin o gestor del semillero | M3 | [x] |
+| GET | `/admin/link-requests` | solicitudes de vinculación con cuentas importadas (`?estado=` opcional); solo Admin | M1 | [x] |
+| PATCH | `/admin/link-requests/{id}/status` | aprueba (fusiona cuentas) o rechaza una vinculación; solo Admin | M1 | [x] |
 | GET | `/seedbeds/{seedbedId}/activities` | lista actividades | M4 | [x] |
 | POST | `/seedbeds/{seedbedId}/activities` | registra actividad | M4 | [x] |
 | GET | `/activities/{id}` | detalle de actividad | M4 | [x] |

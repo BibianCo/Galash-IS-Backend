@@ -12,6 +12,7 @@ CREATE TABLE usuarios (
     telefono TEXT,
     foto_url TEXT,
     email TEXT NOT NULL,
+    correo_institucional TEXT,
     password_hash TEXT,
     rol TEXT NOT NULL DEFAULT 'visitante',
     estado TEXT NOT NULL DEFAULT 'activo',
@@ -193,6 +194,25 @@ CREATE TABLE IF NOT EXISTS notificaciones (
     leida_en TIMESTAMPTZ,
     creada_en TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Same block as migrations/022_link_requests.sql.
+CREATE TABLE IF NOT EXISTS solicitudes_vinculacion (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL REFERENCES usuarios(id),
+    cuenta_importada_id UUID NOT NULL REFERENCES usuarios(id),
+    correo_institucional TEXT NOT NULL,
+    estado TEXT NOT NULL DEFAULT 'Radicada' CHECK (estado IN ('Radicada','Aprobada','Rechazada')),
+    observacion TEXT,
+    resuelto_por UUID REFERENCES usuarios(id),
+    creado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+    resuelto_en TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS solicitudes_vinculacion_usuario_pend
+    ON solicitudes_vinculacion(usuario_id) WHERE estado = 'Radicada';
+CREATE UNIQUE INDEX IF NOT EXISTS solicitudes_vinculacion_importada_pend
+    ON solicitudes_vinculacion(cuenta_importada_id) WHERE estado = 'Radicada';
+CREATE INDEX IF NOT EXISTS solicitudes_vinculacion_estado_idx
+    ON solicitudes_vinculacion(estado, creado_en DESC);
 
 CREATE TABLE proyectos (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -393,3 +413,9 @@ BEGIN
   END IF;
   CREATE UNIQUE INDEX IF NOT EXISTS usuarios_email_lower_key ON usuarios (lower(email));
 END $$;
+
+-- Optional institutional UPTC e-mail associated with an account. Same as migrations/021_institutional_email.sql.
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS correo_institucional TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS usuarios_correo_institucional_lower_key
+  ON usuarios (lower(correo_institucional))
+  WHERE correo_institucional IS NOT NULL;

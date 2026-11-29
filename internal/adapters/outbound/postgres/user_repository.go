@@ -25,7 +25,7 @@ func NewUserRepository(db *pgxpool.Pool) *UserRepository {
 func (r *UserRepository) Upsert(ctx context.Context, user domain.User) (string, error) {
 	var id string
 	err := r.db.QueryRow(ctx, `
-		INSERT INTO usuarios (firebase_uid, nombre, apellido, tipo_dni, dni, email, codigo_estudiantil, fecha_nacimiento, telefono, rol)
+		INSERT INTO usuarios (firebase_uid, nombre, apellido, tipo_dni, dni, email, correo_institucional, codigo_estudiantil, fecha_nacimiento, telefono, rol)
 		VALUES (
 			$1,
 			$2,
@@ -34,8 +34,9 @@ func (r *UserRepository) Upsert(ctx context.Context, user domain.User) (string, 
 			NULLIF($5, ''),
 			$6,
 			NULLIF($7, ''),
-			NULLIF($8, '')::date,
-			NULLIF($9, ''),
+			NULLIF($8, ''),
+			NULLIF($9, '')::date,
+			NULLIF($10, ''),
 			'visitante'
 		)
 		ON CONFLICT (firebase_uid) DO UPDATE SET
@@ -44,12 +45,13 @@ func (r *UserRepository) Upsert(ctx context.Context, user domain.User) (string, 
 			tipo_dni = COALESCE(NULLIF(EXCLUDED.tipo_dni, ''), usuarios.tipo_dni),
 			dni = COALESCE(NULLIF(EXCLUDED.dni, ''), usuarios.dni),
 			email = EXCLUDED.email,
+			correo_institucional = COALESCE(EXCLUDED.correo_institucional, usuarios.correo_institucional),
 			codigo_estudiantil = COALESCE(EXCLUDED.codigo_estudiantil, usuarios.codigo_estudiantil),
 			fecha_nacimiento = COALESCE(EXCLUDED.fecha_nacimiento, usuarios.fecha_nacimiento),
 			telefono = COALESCE(EXCLUDED.telefono, usuarios.telefono)
 		RETURNING id`,
 		user.FirebaseUID, user.Name, user.LastName, user.DocumentType, user.DocumentNumber, user.Email,
-		user.StudentCode, user.BirthDate, user.Phone,
+		user.InstitutionalEmail, user.StudentCode, user.BirthDate, user.Phone,
 	).Scan(&id)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -72,8 +74,8 @@ func (r *UserRepository) FindByFirebaseUID(ctx context.Context, uid string) (dom
 
 func (r *UserRepository) find(ctx context.Context, where string, arg string) (domain.User, error) {
 	var user domain.User
-	err := r.db.QueryRow(ctx, `SELECT id, firebase_uid, nombre, COALESCE(apellido, ''), email, COALESCE(tipo_dni, ''), COALESCE(dni, ''), COALESCE(codigo_estudiantil, ''), COALESCE(fecha_nacimiento::text, ''), COALESCE(telefono, ''), COALESCE(foto_url, ''), rol, estado FROM usuarios `+where, arg).
-		Scan(&user.ID, &user.FirebaseUID, &user.Name, &user.LastName, &user.Email, &user.DocumentType, &user.DocumentNumber, &user.StudentCode, &user.BirthDate, &user.Phone, &user.PhotoURL, &user.Role, &user.Status)
+	err := r.db.QueryRow(ctx, `SELECT id, firebase_uid, nombre, COALESCE(apellido, ''), email, COALESCE(correo_institucional, ''), COALESCE(tipo_dni, ''), COALESCE(dni, ''), COALESCE(codigo_estudiantil, ''), COALESCE(fecha_nacimiento::text, ''), COALESCE(telefono, ''), COALESCE(foto_url, ''), rol, estado FROM usuarios `+where, arg).
+		Scan(&user.ID, &user.FirebaseUID, &user.Name, &user.LastName, &user.Email, &user.InstitutionalEmail, &user.DocumentType, &user.DocumentNumber, &user.StudentCode, &user.BirthDate, &user.Phone, &user.PhotoURL, &user.Role, &user.Status)
 	return user, err
 }
 
@@ -102,11 +104,11 @@ func (r *UserRepository) ClaimImported(ctx context.Context, id string, user doma
 	var claimed string
 	err := r.db.QueryRow(ctx, `
 		UPDATE usuarios SET firebase_uid = $2, nombre = $3, apellido = NULLIF($4, ''), tipo_dni = NULLIF($5, ''), dni = NULLIF($6, ''),
-			email = $7, codigo_estudiantil = NULLIF($8, ''), fecha_nacimiento = NULLIF($9, '')::date, telefono = NULLIF($10, '')
-		WHERE id = $1 AND firebase_uid LIKE $11 AND estado = 'activo'
+			email = $7, correo_institucional = COALESCE(NULLIF($8, ''), correo_institucional), codigo_estudiantil = NULLIF($9, ''), fecha_nacimiento = NULLIF($10, '')::date, telefono = NULLIF($11, '')
+		WHERE id = $1 AND firebase_uid LIKE $12 AND estado = 'activo'
 		RETURNING id`,
 		id, user.FirebaseUID, user.Name, user.LastName, user.DocumentType, user.DocumentNumber, user.Email,
-		user.StudentCode, user.BirthDate, user.Phone, importedUIDPattern,
+		user.InstitutionalEmail, user.StudentCode, user.BirthDate, user.Phone, importedUIDPattern,
 	).Scan(&claimed)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -136,8 +138,8 @@ func (r *UserRepository) SetPhotoURL(ctx context.Context, id, photoURL string) e
 
 func (r *UserRepository) Search(ctx context.Context, query string, limit int, includeInactive bool) ([]domain.User, error) {
 	pattern := "%" + strings.ToLower(strings.TrimSpace(query)) + "%"
-	rows, err := r.db.Query(ctx, `SELECT id, firebase_uid, nombre, COALESCE(apellido, ''), email, COALESCE(tipo_dni, ''), COALESCE(dni, ''), rol, estado
-		FROM usuarios WHERE ($3 OR estado = 'activo') AND (lower(nombre || ' ' || COALESCE(apellido, '')) LIKE $1 OR lower(email) LIKE $1)
+	rows, err := r.db.Query(ctx, `SELECT id, firebase_uid, nombre, COALESCE(apellido, ''), email, COALESCE(correo_institucional, ''), COALESCE(tipo_dni, ''), COALESCE(dni, ''), rol, estado
+		FROM usuarios WHERE ($3 OR estado = 'activo') AND (lower(nombre || ' ' || COALESCE(apellido, '')) LIKE $1 OR lower(email) LIKE $1 OR lower(COALESCE(correo_institucional, '')) LIKE $1)
 		ORDER BY nombre, apellido, email LIMIT NULLIF($2, 0)`, pattern, limit, includeInactive)
 	if err != nil {
 		return nil, err
@@ -146,7 +148,7 @@ func (r *UserRepository) Search(ctx context.Context, query string, limit int, in
 	users := make([]domain.User, 0, limit)
 	for rows.Next() {
 		var user domain.User
-		if err := rows.Scan(&user.ID, &user.FirebaseUID, &user.Name, &user.LastName, &user.Email, &user.DocumentType, &user.DocumentNumber, &user.Role, &user.Status); err != nil {
+		if err := rows.Scan(&user.ID, &user.FirebaseUID, &user.Name, &user.LastName, &user.Email, &user.InstitutionalEmail, &user.DocumentType, &user.DocumentNumber, &user.Role, &user.Status); err != nil {
 			return nil, err
 		}
 		users = append(users, user)
@@ -166,12 +168,12 @@ func (r *UserRepository) UpdateRole(ctx context.Context, firebaseUID, role strin
 }
 
 func memberSelect() string {
-	return `SELECT u.id, u.firebase_uid, u.nombre, COALESCE(u.apellido,''), u.email, COALESCE(u.tipo_dni,''), COALESCE(u.dni,''), u.rol, u.estado, COALESCE(p.area_investigacion,''), COALESCE(p.formacion,''), COALESCE(p.orcid,''), COALESCE(p.cvlac,''), COALESCE(p.visible_publicamente, true), COALESCE((SELECT array_agg(sm.semillero_id::text ORDER BY sm.semillero_id) FROM semillero_miembros sm WHERE sm.usuario_id = u.id AND sm.retirado_en IS NULL), ARRAY[]::text[]), COALESCE(u.foto_url,'') FROM usuarios u LEFT JOIN perfil_investigador p ON p.usuario_id = u.id `
+	return `SELECT u.id, u.firebase_uid, u.nombre, COALESCE(u.apellido,''), u.email, COALESCE(u.correo_institucional,''), COALESCE(u.tipo_dni,''), COALESCE(u.dni,''), u.rol, u.estado, COALESCE(p.area_investigacion,''), COALESCE(p.formacion,''), COALESCE(p.orcid,''), COALESCE(p.cvlac,''), COALESCE(p.google_scholar,''), COALESCE(p.visible_publicamente, true), COALESCE((SELECT array_agg(sm.semillero_id::text ORDER BY sm.semillero_id) FROM semillero_miembros sm WHERE sm.usuario_id = u.id AND sm.retirado_en IS NULL), ARRAY[]::text[]), COALESCE(u.foto_url,'') FROM usuarios u LEFT JOIN perfil_investigador p ON p.usuario_id = u.id `
 }
 
 func scanMember(row interface{ Scan(...any) error }) (domain.MemberProfile, error) {
 	var p domain.MemberProfile
-	err := row.Scan(&p.ID, &p.FirebaseUID, &p.Name, &p.LastName, &p.Email, &p.DocumentType, &p.DocumentNumber, &p.Role, &p.Status, &p.Area, &p.Formation, &p.ORCID, &p.CvLAC, &p.VisiblePublicly, &p.SeedbedIDs, &p.PhotoURL)
+	err := row.Scan(&p.ID, &p.FirebaseUID, &p.Name, &p.LastName, &p.Email, &p.InstitutionalEmail, &p.DocumentType, &p.DocumentNumber, &p.Role, &p.Status, &p.Area, &p.Formation, &p.ORCID, &p.CvLAC, &p.GoogleScholar, &p.VisiblePublicly, &p.SeedbedIDs, &p.PhotoURL)
 	return p, err
 }
 
@@ -208,6 +210,7 @@ func (r *UserRepository) List(ctx context.Context, f ports.MemberFilter) ([]doma
 		}
 		p.FirebaseUID = ""
 		p.Email = ""
+		p.InstitutionalEmail = ""
 		p.DocumentType = ""
 		p.DocumentNumber = ""
 		items = append(items, p)
@@ -233,11 +236,14 @@ func (r *UserRepository) CreateMember(ctx context.Context, c memberapp.CreateCom
 	}
 	defer tx.Rollback(ctx)
 	var id string
-	err = tx.QueryRow(ctx, `INSERT INTO usuarios(firebase_uid,nombre,apellido,tipo_dni,dni,email,rol) VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),$6,$7) RETURNING id`, c.FirebaseUID, c.Name, c.LastName, c.DocumentType, c.DocumentNumber, c.Email, strings.ToLower(c.Role)).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO usuarios(firebase_uid,nombre,apellido,tipo_dni,dni,email,correo_institucional,rol) VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),$6,NULLIF($7,''),$8) RETURNING id`, c.FirebaseUID, c.Name, c.LastName, c.DocumentType, c.DocumentNumber, c.Email, c.InstitutionalEmail, strings.ToLower(c.Role)).Scan(&id)
+	if isUniqueViolation(err) {
+		return domain.MemberProfile{}, domain.ErrDuplicateIdentity
+	}
 	if err != nil {
 		return domain.MemberProfile{}, err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO perfil_investigador(usuario_id,area_investigacion,formacion,orcid,cvlac,visible_publicamente) VALUES($1,$2,$3,$4,$5,$6)`, id, c.Area, c.Formation, c.ORCID, c.CvLAC, c.VisiblePublicly)
+	_, err = tx.Exec(ctx, `INSERT INTO perfil_investigador(usuario_id,area_investigacion,formacion,orcid,cvlac,google_scholar,visible_publicamente) VALUES($1,$2,$3,$4,$5,$6,$7)`, id, c.Area, c.Formation, c.ORCID, c.CvLAC, c.GoogleScholar, c.VisiblePublicly)
 	if err != nil {
 		return domain.MemberProfile{}, err
 	}
@@ -261,14 +267,17 @@ func (r *UserRepository) Update(ctx context.Context, id string, c memberapp.Upda
 		return domain.MemberProfile{}, err
 	}
 	defer tx.Rollback(ctx)
-	result, err := tx.Exec(ctx, `UPDATE usuarios SET nombre=COALESCE(NULLIF($1,''),nombre), apellido=COALESCE(NULLIF($2,''),apellido), email=COALESCE(NULLIF($3,''),email), tipo_dni=COALESCE(NULLIF($4,''),tipo_dni), dni=COALESCE(NULLIF($5,''),dni), rol=COALESCE(NULLIF($6,''),rol) WHERE id=$7`, c.Name, c.LastName, c.Email, c.DocumentType, c.DocumentNumber, strings.ToLower(c.Role), id)
+	result, err := tx.Exec(ctx, `UPDATE usuarios SET nombre=COALESCE(NULLIF($1,''),nombre), apellido=COALESCE(NULLIF($2,''),apellido), email=COALESCE(NULLIF($3,''),email), correo_institucional=CASE WHEN $4::text IS NULL THEN correo_institucional ELSE NULLIF($4,'') END, tipo_dni=COALESCE(NULLIF($5,''),tipo_dni), dni=COALESCE(NULLIF($6,''),dni), rol=COALESCE(NULLIF($7,''),rol) WHERE id=$8`, c.Name, c.LastName, c.Email, c.InstitutionalEmail, c.DocumentType, c.DocumentNumber, strings.ToLower(c.Role), id)
+	if isUniqueViolation(err) {
+		return domain.MemberProfile{}, domain.ErrDuplicateIdentity
+	}
 	if err != nil {
 		return domain.MemberProfile{}, err
 	}
 	if result.RowsAffected() == 0 {
 		return domain.MemberProfile{}, domain.ErrMemberNotFound
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO perfil_investigador(usuario_id,area_investigacion,formacion,orcid,cvlac,visible_publicamente) VALUES($6,$1,$2,$3,NULLIF($4::text,''),COALESCE($5,true)) ON CONFLICT(usuario_id) DO UPDATE SET area_investigacion=COALESCE(NULLIF($1,''),perfil_investigador.area_investigacion), formacion=COALESCE(NULLIF($2,''),perfil_investigador.formacion), orcid=COALESCE(NULLIF($3,''),perfil_investigador.orcid), cvlac=CASE WHEN $4::text IS NULL THEN perfil_investigador.cvlac ELSE NULLIF($4::text,'') END, visible_publicamente=COALESCE($5,perfil_investigador.visible_publicamente)`, c.Area, c.Formation, c.ORCID, c.CvLAC, c.VisiblePublicly, id)
+	_, err = tx.Exec(ctx, `INSERT INTO perfil_investigador(usuario_id,area_investigacion,formacion,orcid,cvlac,google_scholar,visible_publicamente) VALUES($7,$1,$2,$3,NULLIF($4::text,''),NULLIF($5::text,''),COALESCE($6,true)) ON CONFLICT(usuario_id) DO UPDATE SET area_investigacion=COALESCE(NULLIF($1,''),perfil_investigador.area_investigacion), formacion=COALESCE(NULLIF($2,''),perfil_investigador.formacion), orcid=COALESCE(NULLIF($3,''),perfil_investigador.orcid), cvlac=CASE WHEN $4::text IS NULL THEN perfil_investigador.cvlac ELSE NULLIF($4::text,'') END, google_scholar=CASE WHEN $5::text IS NULL THEN perfil_investigador.google_scholar ELSE NULLIF($5::text,'') END, visible_publicamente=COALESCE($6,perfil_investigador.visible_publicamente)`, c.Area, c.Formation, c.ORCID, c.CvLAC, c.GoogleScholar, c.VisiblePublicly, id)
 	if err != nil {
 		return domain.MemberProfile{}, err
 	}
@@ -281,6 +290,35 @@ func (r *UserRepository) Update(ctx context.Context, id string, c memberapp.Upda
 				return domain.MemberProfile{}, err
 			}
 		}
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return domain.MemberProfile{}, err
+	}
+	return r.Find(ctx, id)
+}
+
+// UpdateSelf writes only non-identity fields: phone/birth_date on usuarios and the
+// academic profile on perfil_investigador. Identity, role, status and seedbeds are
+// never touched here; every field is nil=keep, ""=clear.
+func (r *UserRepository) UpdateSelf(ctx context.Context, id string, c memberapp.UpdateSelfCommand) (domain.MemberProfile, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return domain.MemberProfile{}, err
+	}
+	defer tx.Rollback(ctx)
+	result, err := tx.Exec(ctx, `UPDATE usuarios SET telefono=CASE WHEN $1::text IS NULL THEN telefono ELSE NULLIF($1,'') END, fecha_nacimiento=CASE WHEN $2::text IS NULL THEN fecha_nacimiento ELSE NULLIF($2,'')::date END, correo_institucional=CASE WHEN $3::text IS NULL THEN correo_institucional ELSE NULLIF($3,'') END WHERE id=$4`, c.Phone, c.BirthDate, c.InstitutionalEmail, id)
+	if isUniqueViolation(err) {
+		return domain.MemberProfile{}, domain.ErrDuplicateIdentity
+	}
+	if err != nil {
+		return domain.MemberProfile{}, err
+	}
+	if result.RowsAffected() == 0 {
+		return domain.MemberProfile{}, domain.ErrMemberNotFound
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO perfil_investigador(usuario_id,area_investigacion,formacion,orcid,cvlac,google_scholar,visible_publicamente) VALUES($7,NULLIF($1::text,''),NULLIF($2::text,''),NULLIF($3::text,''),NULLIF($4::text,''),NULLIF($5::text,''),COALESCE($6,true)) ON CONFLICT(usuario_id) DO UPDATE SET area_investigacion=CASE WHEN $1::text IS NULL THEN perfil_investigador.area_investigacion ELSE NULLIF($1::text,'') END, formacion=CASE WHEN $2::text IS NULL THEN perfil_investigador.formacion ELSE NULLIF($2::text,'') END, orcid=CASE WHEN $3::text IS NULL THEN perfil_investigador.orcid ELSE NULLIF($3::text,'') END, cvlac=CASE WHEN $4::text IS NULL THEN perfil_investigador.cvlac ELSE NULLIF($4::text,'') END, google_scholar=CASE WHEN $5::text IS NULL THEN perfil_investigador.google_scholar ELSE NULLIF($5::text,'') END, visible_publicamente=COALESCE($6,perfil_investigador.visible_publicamente)`, c.Area, c.Formation, c.ORCID, c.CvLAC, c.GoogleScholar, c.VisiblePublicly, id)
+	if err != nil {
+		return domain.MemberProfile{}, err
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return domain.MemberProfile{}, err

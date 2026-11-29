@@ -17,16 +17,21 @@ import (
 )
 
 type RegisterCommand struct {
-	Name           string
-	LastName       string
-	DocumentType   string
-	DocumentNumber string
-	Email          string
-	StudentCode    string
-	BirthDate      string
-	Phone          string
+	Name               string
+	LastName           string
+	DocumentType       string
+	DocumentNumber     string
+	Email              string
+	InstitutionalEmail string
+	StudentCode        string
+	BirthDate          string
+	Phone              string
 	// ClaimID is the id of an imported SGI account returned by MatchImported; empty means a normal sign-up.
 	ClaimID string
+	// LinkID nominates a match found with the declared InstitutionalEmail; it files a
+	// pending link request for Admin approval and never merges directly. Mutually
+	// exclusive with ClaimID.
+	LinkID string
 }
 
 type RegisterResult struct {
@@ -42,6 +47,7 @@ type Service struct {
 	recovery   ports.RecoveryTokenRepository
 	photos     ports.ProfilePhotoWriter
 	imported   ports.ImportedUserRepository
+	links      ports.LinkRequestRepository
 }
 
 // Roles are persisted in their canonical lowercase form.
@@ -64,6 +70,9 @@ func NewService(identities ports.IdentityVerifier, users ports.UserRepository) *
 	}
 	if repository, ok := users.(ports.ImportedUserRepository); ok {
 		s.imported = repository
+	}
+	if repository, ok := users.(ports.LinkRequestRepository); ok {
+		s.links = repository
 	}
 	return s
 }
@@ -88,21 +97,35 @@ func (s *Service) Register(ctx context.Context, token string, command RegisterCo
 	if !strings.EqualFold(strings.TrimSpace(command.Email), identity.Email) {
 		return RegisterResult{}, domain.ErrInvalidSignup
 	}
+	instEmail, ok := domain.NormalizeInstitutionalEmail(command.InstitutionalEmail)
+	if !ok {
+		return RegisterResult{}, domain.ErrInvalidSignup
+	}
+	if instEmail == "" {
+		if normalizedIdentity, isUPTC := domain.NormalizeInstitutionalEmail(identity.Email); isUPTC {
+			instEmail = normalizedIdentity
+		}
+	}
 
 	user := domain.User{
-		FirebaseUID:    identity.UID,
-		Name:           command.Name,
-		LastName:       command.LastName,
-		Email:          strings.TrimSpace(command.Email),
-		DocumentType:   command.DocumentType,
-		DocumentNumber: command.DocumentNumber,
-		StudentCode:    strings.TrimSpace(command.StudentCode),
-		BirthDate:      strings.TrimSpace(command.BirthDate),
-		Phone:          strings.TrimSpace(command.Phone),
-		Status:         "activo",
+		FirebaseUID:        identity.UID,
+		Name:               command.Name,
+		LastName:           command.LastName,
+		Email:              strings.TrimSpace(command.Email),
+		InstitutionalEmail: instEmail,
+		DocumentType:       command.DocumentType,
+		DocumentNumber:     command.DocumentNumber,
+		StudentCode:        strings.TrimSpace(command.StudentCode),
+		BirthDate:          strings.TrimSpace(command.BirthDate),
+		Phone:              strings.TrimSpace(command.Phone),
+		Status:             "activo",
+	}
+	claimID, linkID := strings.TrimSpace(command.ClaimID), strings.TrimSpace(command.LinkID)
+	if claimID != "" && linkID != "" {
+		return RegisterResult{}, domain.ErrInvalidSignup
 	}
 	var id string
-	if claimID := strings.TrimSpace(command.ClaimID); claimID != "" {
+	if claimID != "" {
 		id, err = s.claim(ctx, identity, claimID, user)
 	} else {
 		id, err = s.users.Upsert(ctx, user)
@@ -110,24 +133,61 @@ func (s *Service) Register(ctx context.Context, token string, command RegisterCo
 	if err != nil {
 		return RegisterResult{}, err
 	}
+	if linkID != "" {
+		if err := s.nominateLink(ctx, instEmail, linkID, id); err != nil {
+			return RegisterResult{}, err
+		}
+	}
 	return RegisterResult{ID: id, FirebaseUID: identity.UID}, nil
 }
 
-// MatchImported lists the unclaimed SGI accounts that match the verified institutional email of the token.
-func (s *Service) MatchImported(ctx context.Context, token string) ([]domain.User, error) {
+// nominateLink files an Admin-pending link request; the match is recomputed from the
+// declared institutional e-mail, so the client never picks an unoffered account.
+func (s *Service) nominateLink(ctx context.Context, instEmail, linkID, userID string) error {
+	if s.links == nil {
+		return domain.ErrClaimNotAllowed
+	}
+	first, last, ok := InstitutionalNamePartsFromEmail(instEmail)
+	if !ok {
+		return domain.ErrClaimNotAllowed
+	}
+	matches, err := s.matchImportedByName(ctx, first, last)
+	if err != nil {
+		return err
+	}
+	for _, m := range matches {
+		if m.ID == linkID {
+			return s.links.CreateLinkRequest(ctx, userID, linkID, instEmail)
+		}
+	}
+	return domain.ErrClaimNotAllowed
+}
+
+// MatchImported lists the unclaimed SGI accounts matching the token's verified
+// institutional email. When the token is not a verified @uptc.edu.co identity, the
+// optional declared institutionalEmail derives the name match instead — same rule,
+// but the nomination still needs Admin approval (it only feeds register's link_id).
+func (s *Service) MatchImported(ctx context.Context, token, institutionalEmail string) ([]domain.User, error) {
 	identity, err := s.identities.Verify(ctx, strings.TrimSpace(token))
 	if err != nil {
 		return nil, errors.Join(domain.ErrInvalidIdentity, err)
 	}
-	return s.matchImported(ctx, identity)
-}
-
-func (s *Service) matchImported(ctx context.Context, identity domain.Identity) ([]domain.User, error) {
-	if s.imported == nil {
-		return []domain.User{}, nil
-	}
 	first, last, ok := InstitutionalNameParts(identity)
 	if !ok {
+		normalized, valid := domain.NormalizeInstitutionalEmail(institutionalEmail)
+		if !valid || normalized == "" {
+			return []domain.User{}, nil
+		}
+		first, last, ok = InstitutionalNamePartsFromEmail(normalized)
+		if !ok {
+			return []domain.User{}, nil
+		}
+	}
+	return s.matchImportedByName(ctx, first, last)
+}
+
+func (s *Service) matchImportedByName(ctx context.Context, first, last string) ([]domain.User, error) {
+	if s.imported == nil {
 		return []domain.User{}, nil
 	}
 	users, err := s.imported.ListImported(ctx)
@@ -146,7 +206,11 @@ func (s *Service) matchImported(ctx context.Context, identity domain.Identity) (
 
 // claim recomputes the match server-side: the client never decides which imported account it gets.
 func (s *Service) claim(ctx context.Context, identity domain.Identity, claimID string, user domain.User) (string, error) {
-	matches, err := s.matchImported(ctx, identity)
+	first, last, ok := InstitutionalNameParts(identity)
+	if !ok {
+		return "", domain.ErrClaimNotAllowed
+	}
+	matches, err := s.matchImportedByName(ctx, first, last)
 	if err != nil {
 		return "", err
 	}
@@ -165,7 +229,12 @@ func InstitutionalNameParts(identity domain.Identity) (first, last string, ok bo
 	if !identity.EmailVerified {
 		return "", "", false
 	}
-	local, domainPart, found := strings.Cut(strings.ToLower(strings.TrimSpace(identity.Email)), "@")
+	return InstitutionalNamePartsFromEmail(identity.Email)
+}
+
+// InstitutionalNamePartsFromEmail derives the name parts from any primernombre.apellidoNN@uptc.edu.co address.
+func InstitutionalNamePartsFromEmail(email string) (first, last string, ok bool) {
+	local, domainPart, found := strings.Cut(strings.ToLower(strings.TrimSpace(email)), "@")
 	if !found || domainPart != "uptc.edu.co" {
 		return "", "", false
 	}
@@ -406,6 +475,45 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string) err
 		}
 	}
 	return s.userReader.SetPassword(ctx, id, string(hash))
+}
+
+// ListLinkRequests is Admin-only: pending and resolved account-link nominations.
+func (s *Service) ListLinkRequests(ctx context.Context, token, status string) ([]domain.LinkRequest, error) {
+	if _, err := s.requireAdmin(ctx, token); err != nil {
+		return nil, err
+	}
+	if s.links == nil {
+		return nil, errors.New("solicitudes de vinculación no configuradas")
+	}
+	return s.links.ListLinkRequests(ctx, status)
+}
+
+// ResolveLinkRequest is Admin-only: approving merges the applicant's identity into
+// the imported account; rejecting just closes the request.
+func (s *Service) ResolveLinkRequest(ctx context.Context, token, id, status, observation string) (domain.LinkRequest, error) {
+	actor, err := s.requireAdmin(ctx, token)
+	if err != nil {
+		return domain.LinkRequest{}, err
+	}
+	status, observation, id = strings.TrimSpace(status), strings.TrimSpace(observation), strings.TrimSpace(id)
+	if (status != domain.LinkRequestApproved && status != domain.LinkRequestRejected) || observation == "" {
+		return domain.LinkRequest{}, domain.ErrInvalidLinkStatus
+	}
+	if s.links == nil {
+		return domain.LinkRequest{}, errors.New("solicitudes de vinculación no configuradas")
+	}
+	return s.links.ResolveLinkRequest(ctx, id, status, observation, actor.ID)
+}
+
+func (s *Service) requireAdmin(ctx context.Context, token string) (domain.User, error) {
+	actor, err := s.CurrentUser(ctx, token)
+	if err != nil {
+		return domain.User{}, err
+	}
+	if !strings.EqualFold(strings.TrimSpace(actor.Role), "admin") {
+		return domain.User{}, domain.ErrForbidden
+	}
+	return actor, nil
 }
 
 // PurgeExpiredCredentials deletes sessions and recovery tokens that can no longer be used.
